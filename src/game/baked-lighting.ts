@@ -1,16 +1,19 @@
 import * as THREE from 'three';
+import { sunOffset } from './visual-theme';
 
 /** A fixed world-space atlas of static sun visibility and ambient occlusion.
  * Generated once from the procedural meshes, never sampled/rasterised on the CPU per frame.
  */
 export const bakeBounds = { minX: -336, maxX: 264, minZ: -264, maxZ: 264 } as const;
 export const bakeSize = 1024;
-const sunProjection = { x: 16 / 25, z: 12 / 25 };
+export const bakedCasterHeight = 64;
+const sunProjection = { x: -sunOffset[0] / sunOffset[1], z: -sunOffset[2] / sunOffset[1] };
 
 type BakedPixels = { occlusion: Uint8Array<ArrayBuffer>; irradiance: Uint8Array<ArrayBuffer>; size: number };
 type UV = [number, number];
 
-function rasterise(mask: Uint8Array, size: number, a: UV, b: UV, c: UV) {
+function rasterise(mask: Uint8Array, size: number, a: UV, b: UV, c: UV,
+  heightMap?: Uint8Array, heights?: [number, number, number]) {
   const edge = (p: UV, q: UV, x: number, y: number) => (x - p[0]) * (q[1] - p[1]) - (y - p[1]) * (q[0] - p[0]);
   const area = edge(a, b, c[0], c[1]);
   if (Math.abs(area) < .02) return;
@@ -22,7 +25,14 @@ function rasterise(mask: Uint8Array, size: number, a: UV, b: UV, c: UV) {
   for (let y = bottom; y <= top; y++) for (let x = left; x <= right; x++) {
     const px = x + .5; const py = y + .5;
     if (sign * edge(a, b, px, py) >= 0 && sign * edge(b, c, px, py) >= 0 && sign * edge(c, a, px, py) >= 0) {
-      mask[y * size + x] = 255;
+      const index = y * size + x;
+      mask[index] = 255;
+      if (heightMap && heights) {
+        // Barycentric height along the projected sunlight ray, retaining its highest intersection.
+        const h = (edge(b, c, px, py) * heights[0] + edge(c, a, px, py) * heights[1]
+          + edge(a, b, px, py) * heights[2]) / area;
+        heightMap[index] = Math.max(heightMap[index], Math.round(255 * THREE.MathUtils.clamp(h / bakedCasterHeight, 0, 1)));
+      }
     }
   }
 }
@@ -36,6 +46,7 @@ function atlasPoint(x: number, z: number, size: number): UV {
 function projectCasters(casters: THREE.Mesh[], size: number) {
   const shadow = new Uint8Array(size * size);
   const contact = new Uint8Array(size * size);
+  const top = new Uint8Array(size * size);
   const point = new THREE.Vector3();
   for (const mesh of casters) {
     mesh.updateWorldMatrix(true, false);
@@ -64,12 +75,12 @@ function projectCasters(casters: THREE.Mesh[], size: number) {
         const b = indices ? indices.getX(i + 1) : i + 1;
         const c = indices ? indices.getX(i + 2) : i + 2;
         if (Math.max(height[a], height[b], height[c]) < .16) continue;
-        rasterise(shadow, size, projected[a], projected[b], projected[c]);
+        rasterise(shadow, size, projected[a], projected[b], projected[c], top, [height[a], height[b], height[c]]);
         rasterise(contact, size, footprint[a], footprint[b], footprint[c]);
       }
     }
   }
-  return { shadow, contact };
+  return { shadow, contact, top };
 }
 
 /** Separable softened shadow, bounded work even for the 1024² atlas. */
@@ -96,7 +107,8 @@ function soften(mask: Uint8Array, size: number, radius: number) {
   return result;
 }
 
-/** R=ambient occlusion, G=direct sunlight visibility. The lightmap stores
+/** R=ambient occlusion, G=direct sunlight visibility, B=highest sun-ray intersection.
+ * The lightmap stores
  * an approximation of diffuse bounce (warmer open terrain, cooler shaded zones).
  */
 export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize): BakedPixels {
@@ -113,7 +125,7 @@ export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize): BakedPi
     const contact = outside ? 0 : ao[i] / 255;
     occlusion[index] = Math.round(255 * (1 - contact * .42));
     occlusion[index + 1] = Math.round(255 * (1 - shadow * .84));
-    occlusion[index + 2] = 255; occlusion[index + 3] = 255;
+    occlusion[index + 2] = outside ? 0 : raw.top[i]; occlusion[index + 3] = 255;
     irradiance[index] = Math.round(60 * (1 - .50 * contact - .30 * shadow));
     irradiance[index + 1] = Math.round(67 * (1 - .46 * contact - .24 * shadow));
     irradiance[index + 2] = Math.round(54 * (1 - .35 * contact - .12 * shadow));

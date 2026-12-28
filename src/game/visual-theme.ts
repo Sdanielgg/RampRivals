@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
 /** Rendering palette only. Physics and networking never depend on these colours. */
+// Shared direction: a low morning sun above the driving horizon.
+export const sunOffset = [-15, 8, -40] as const;
+
 export const RallyLook = {
   sky: '#b7d4d7',
   ground: '#76865e',

@@ -18,7 +18,8 @@ import { createEconomyScene } from './economy-scene';
 import { economyHeightAt } from './economy-course';
 import { graphicQuality } from './interface-config';
 import { createLandscape } from './landscape';
-import { RallyLook } from './visual-theme';
+import { RallyLook, sunOffset as daylightOffset } from './visual-theme';
+import { createSky } from './sky';
 import { createProceduralTextures, textureMesh } from './procedural-textures';
 import { applyBakedLighting, collectStaticCasters, createBakedLighting, markBakedReceiver, type BakedLighting } from './baked-lighting';
 import { createPlanarReflection } from './planar-reflection';
@@ -44,7 +45,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   renderer.setClearColor(RallyLook.sky);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  const scene = new THREE.Scene();
+  const scene = new THREE.Scene(); scene.add(createSky());
   const textures = createProceduralTextures();
   const gpuInstancing = supportsGPUInstancing(renderer);
   const reflections = createPlanarReflection(); scene.add(reflections.mesh);
@@ -59,13 +60,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   let economyScene: ReturnType<typeof createEconomyScene> | null = null;
   // Exponential-squared haze adds depth without obscuring the road near the car.
   const fog = new THREE.FogExp2(RallyLook.sky, graphicQuality.normalFogDensity); scene.fog = fog;
-  const camera = new THREE.PerspectiveCamera(46, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
+  const camera = new THREE.PerspectiveCamera(54, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
   scene.add(new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8));
-  const sun = new THREE.DirectionalLight('#fff0cb', 2.35);
-  sun.position.set(-16, 25, -12); sun.castShadow = true;
+  const sun = new THREE.DirectionalLight('#fff0cb', 3.2);
+  sun.position.set(...daylightOffset); sun.castShadow = true;
   sun.shadow.mapSize.set(graphicQuality.shadowMapSize, graphicQuality.shadowMapSize);
   Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 0.5, far: 70 });
-  sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.08;
   scene.add(sun, sun.target);
   const pad = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), new THREE.MeshStandardMaterial({ color: '#b7b3a5', roughness: 1 }));
   textureMesh(pad, textures, 'concrete', 4);
@@ -152,7 +153,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const cameraUp = new THREE.Vector3(0, 1, 0);
   const cameraForward = new THREE.Vector3();
   const cameraEuler = new THREE.Euler();
-  const sunOffset = new THREE.Vector3(-16, 25, -12);
+  const sunOffset = new THREE.Vector3(...daylightOffset);
   let cameraMode = 0;
   let cameraHeading = 0;
   const orbit = createOrbitCamera();
@@ -312,7 +313,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, challengeTunnel.x - 3.2, challengeTunnel.x + 3.2);
     }
     liftAboveTerrain(camera.position);
-    target.copy(jeep.body.position); target.y += 0.5;
+    target.copy(jeep.body.position); target.y += cameraMode === 2 || tunnelCamera ? .5 : 1.75;
     if (cameraMode !== 2) {
       cameraForward.set(0, 0, -1).applyAxisAngle(cameraUp, cameraHeading);
       // Aim further up the driving line so the new landscape and upcoming turns are visible.
@@ -323,7 +324,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
-      reflections.update(jeep.body.position); bloom.render(scene, camera);
+      reflections.update(jeep.body.position); bloom.render(scene, camera,
+        challengeScene && challengeLighting ? challengeLighting.occlusion : baseLighting.occlusion);
       motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
       gl.endFrameEXP();
     } else motionBlur.reset();

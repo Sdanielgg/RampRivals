@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const motionBlurSettings = { startSpeed: 24, fullSpeed: 95, shutter: 1 / 40, maxOffset: .055 } as const;
+export const motionBlurSettings = { startSpeed: 24, fullSpeed: 95, shutter: 1 / 60, maxOffset: .036 } as const;
 
 export function motionBlurStrength(speed: number, dt: number) {
   if (!Number.isFinite(speed) || !Number.isFinite(dt) || dt <= 0) return 0;
@@ -78,7 +78,7 @@ const fragment = `
       + sampleOutsideCar(vUv - velocity * 0.45, original)) * 0.24;
     blurred += (sampleOutsideCar(vUv + velocity, original)
       + sampleOutsideCar(vUv - velocity, original)) * 0.10;
-    gl_FragColor = vec4(mix(original, blurred, mask), 1.0);
+    gl_FragColor = vec4(mix(original, blurred, mask * 0.82), 1.0);
   }
 `;
 

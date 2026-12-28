@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createVolumetricLight, volumetricSettings } from './volumetric-light';
 
 export const bloomSettings = { maxSize: 512, threshold: .42, strength: .8 } as const;
 
@@ -60,6 +61,7 @@ function target(depthBuffer: boolean) {
 /** Low-resolution selective bloom, using ordinary RGBA8 targets rather than HDR/MSAA. */
 export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Object3D) {
   const mask = target(true);
+  const volume = createVolumetricLight(renderer);
   const scratch = target(false);
   const black = new THREE.Color(0);
   const previousClearColor = new THREE.Color();
@@ -93,6 +95,15 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
         polygonOffset: source.polygonOffset, polygonOffsetFactor: source.polygonOffsetFactor,
         polygonOffsetUnits: source.polygonOffsetUnits, toneMapped: false,
       });
+      // The RGB emission mask is unchanged. Encode visible view depth in its otherwise unused alpha.
+      material.onBeforeCompile = shader => {
+        shader.vertexShader = 'varying float vMaskDepth;\n' + shader.vertexShader.replace(
+          '#include <project_vertex>', '#include <project_vertex>\n vMaskDepth = -mvPosition.z;');
+        shader.fragmentShader = 'varying float vMaskDepth;\n' + shader.fragmentShader.replace(
+          '#include <opaque_fragment>', `#include <opaque_fragment>
+            gl_FragColor.a = sqrt(clamp(vMaskDepth / ${volumetricSettings.distance.toFixed(1)}, 0.0, 1.0));`);
+      };
+      material.customProgramCacheKey = () => 'ramp-emission-and-depth';
       const release = () => {
         source.removeEventListener('dispose', release);
         material.dispose(); materials.delete(source);
@@ -112,7 +123,7 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
     checked = false;
   }
 
-  function buildMask(scene: THREE.Scene, camera: THREE.Camera) {
+  function buildMask(scene: THREE.Scene, camera: THREE.Camera, atlas?: THREE.Texture) {
     const oldTarget = renderer.getRenderTarget();
     const oldFog = scene.fog;
     const oldBackground = scene.background;
@@ -140,7 +151,7 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
       if (oldFog instanceof THREE.FogExp2) { blackFog.density = oldFog.density; scene.fog = blackFog; }
       // Opaque non-emissive geometry still writes depth, so occluded lamps cannot bloom through walls.
       scene.traverseVisible(object => {
-        if (object === reflection || object instanceof THREE.Sprite || object instanceof THREE.LineSegments) {
+        if (object === reflection || object.userData.isSky || object instanceof THREE.Sprite || object instanceof THREE.LineSegments) {
           hidden.push(object); object.visible = false;
         } else if (object instanceof THREE.Mesh) {
           const original = object.material;
@@ -149,6 +160,8 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
         }
       });
       renderer.setRenderTarget(mask); renderer.render(scene, camera);
+      // Volume consumes the depth before the blur overwrites alpha. No second geometry pass.
+      if (atlas) volume.prepare(mask, camera, atlas);
       quad.material = blur;
       blur.uniforms.image.value = mask.texture;
       blur.uniforms.stepSize.value.set(1 / mask.width, 0);
@@ -175,10 +188,12 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
   return {
     resize,
     setReduced(reduced: boolean) { enabled = !reduced; },
-    render(scene: THREE.Scene, camera: THREE.Camera) {
-      const hasBloom = enabled && supported && buildMask(scene, camera);
+    render(scene: THREE.Scene, camera: THREE.Camera, atlas?: THREE.Texture) {
+      volume.reset();
+      const hasBloom = enabled && supported && buildMask(scene, camera, atlas);
       renderer.render(scene, camera);
       if (!hasBloom) return;
+      volume.render();
       const autoClear = renderer.autoClear;
       try {
         renderer.autoClear = false;
@@ -190,9 +205,8 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
     },
     dispose() {
       materials.forEach(entry => entry.release());
-      mask.dispose(); scratch.dispose();
+      volume.dispose(); mask.dispose(); scratch.dispose();
       geometry.dispose(); blur.dispose(); composite.dispose();
     },
   };
 }
-

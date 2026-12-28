@@ -1,0 +1,153 @@
+import * as THREE from 'three';
+import { bakeBounds, bakedCasterHeight } from './baked-lighting';
+import { sunOffset } from './visual-theme';
+
+export const volumetricSettings = { maxSize: 384, distance: 96, steps: 28, strength: .26 } as const;
+
+export function volumetricSize(width: number, height: number) {
+  const scale = Math.min(1, volumetricSettings.maxSize / Math.max(1, width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+const vertex = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+// Alpha in the existing bloom mask stores square-root encoded view depth.
+// March only as far as the visible surface, reconstructing actual world positions.
+const scattering = `
+  uniform sampler2D sceneMask;
+  uniform sampler2D sunAtlas;
+  uniform mat4 inverseProjection;
+  uniform mat4 cameraWorld;
+  uniform vec4 atlasBounds;
+  uniform vec3 lightDirection;
+  varying vec2 vUv;
+  const float distanceLimit = ${volumetricSettings.distance.toFixed(1)};
+  const int steps = ${volumetricSettings.steps};
+
+  float sunlight(vec3 p) {
+    // All points on a light ray share its projected ground coordinates.
+    vec2 projected = p.xz - lightDirection.xz * (p.y / lightDirection.y);
+    vec2 uv = (projected - atlasBounds.xy) / atlasBounds.zw;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    vec4 baked = texture2D(sunAtlas, uv);
+    float casterTop = baked.b * ${bakedCasterHeight.toFixed(1)};
+    float shadow = (1.0 - smoothstep(casterTop - 0.7, casterTop + 0.7, p.y))
+      * smoothstep(0.1, 0.9, casterTop);
+    return 1.0 - shadow * 0.94;
+  }
+
+  void main() {
+    float depth = texture2D(sceneMask, vUv).a;
+    vec4 clipRay = inverseProjection * vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
+    vec3 rayView = normalize(clipRay.xyz);
+    vec3 rayWorld = normalize((cameraWorld * vec4(rayView, 0.0)).xyz);
+    vec3 origin = cameraWorld[3].xyz;
+    float end = min(distanceLimit, depth * depth * distanceLimit / max(-rayView.z, 0.01));
+    // Broad forward scattering towards the same sun used by baked and dynamic lighting.
+    float phase = 0.38 + 0.62 * pow(max(0.0, dot(rayWorld, lightDirection)), 2.0);
+    float light = 0.0;
+    float transmittance = 1.0;
+    // Smaller steps nearby retain the shape of the tree and gantry light shafts.
+    for (int i = 0; i < steps; i++) {
+      float a = float(i) / float(steps);
+      float b = float(i + 1) / float(steps);
+      float from = a * a * end;
+      float to = b * b * end;
+      vec3 p = origin + rayWorld * ((from + to) * 0.5);
+      float density = 0.026 * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y);
+      float extinction = 1.0 - exp(-density * (to - from));
+      light += transmittance * extinction * sunlight(p);
+      transmittance *= 1.0 - extinction;
+    }
+    // The sky shader already includes haze; avoid clipping the actual solar disc.
+    float skyFade = mix(1.0, 0.32, smoothstep(0.96, 1.0, depth));
+    gl_FragColor = vec4(vec3(1.0, 0.83, 0.57) * light * phase * skyFade, 1.0);
+  }
+`;
+
+const composite = `
+  uniform sampler2D volumeImage;
+  uniform float strength;
+  varying vec2 vUv;
+  void main() {
+    gl_FragColor = vec4(texture2D(volumeImage, vUv).rgb * strength, 1.0);
+  }
+`;
+
+/** Single-scattering approximation with real static occlusion, no additional scene pass.
+ * The existing low-resolution emission/depth mask supplies visible surface distance.
+ */
+export function createVolumetricLight(renderer: THREE.WebGLRenderer) {
+  const buffer = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
+  });
+  const march = new THREE.ShaderMaterial({
+    uniforms: {
+      sceneMask: { value: null }, sunAtlas: { value: null },
+      inverseProjection: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() },
+      atlasBounds: { value: new THREE.Vector4(bakeBounds.minX, bakeBounds.minZ,
+        bakeBounds.maxX - bakeBounds.minX, bakeBounds.maxZ - bakeBounds.minZ) },
+      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() },
+    },
+    vertexShader: vertex, fragmentShader: scattering, depthTest: false, depthWrite: false, toneMapped: false,
+  });
+  const blend = new THREE.ShaderMaterial({
+    uniforms: { volumeImage: { value: buffer.texture }, strength: { value: volumetricSettings.strength } },
+    vertexShader: vertex, fragmentShader: composite, depthTest: false, depthWrite: false,
+    toneMapped: false, transparent: true, blending: THREE.AdditiveBlending,
+  });
+  const geometry = new THREE.PlaneGeometry(2, 2);
+  const quad = new THREE.Mesh(geometry, march); quad.frustumCulled = false;
+  const screen = new THREE.Scene(); screen.add(quad);
+  const screenCamera = new THREE.Camera();
+  let checked = false; let supported = true; let ready = false;
+  return {
+    prepare(mask: THREE.WebGLRenderTarget, camera: THREE.Camera, atlas: THREE.Texture) {
+      ready = false;
+      if (!supported) return;
+      const size = volumetricSize(mask.width, mask.height);
+      if (buffer.width !== size.width || buffer.height !== size.height) {
+        buffer.setSize(size.width, size.height); checked = false;
+      }
+      const previousTarget = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(buffer);
+        if (!checked) {
+          const gl = renderer.getContext();
+          checked = true;
+          if (typeof gl.checkFramebufferStatus === 'function' && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            supported = false; return;
+          }
+        }
+        march.uniforms.sceneMask.value = mask.texture;
+        march.uniforms.sunAtlas.value = atlas;
+        march.uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
+        march.uniforms.cameraWorld.value.copy(camera.matrixWorld);
+        quad.material = march; renderer.render(screen, screenCamera); ready = true;
+      } catch {
+        supported = false;
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+      }
+    },
+    render() {
+      if (!ready) return;
+      const autoClear = renderer.autoClear;
+      try {
+        renderer.autoClear = false;
+        quad.material = blend; renderer.render(screen, screenCamera);
+      } finally {
+        renderer.autoClear = autoClear; ready = false;
+      }
+    },
+    reset() { ready = false; },
+    dispose() { buffer.dispose(); geometry.dispose(); march.dispose(); blend.dispose(); },
+  };
+}

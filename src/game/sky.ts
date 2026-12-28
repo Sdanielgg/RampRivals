@@ -1,0 +1,55 @@
+import * as THREE from 'three';
+import { RallyLook, sunOffset } from './visual-theme';
+
+export const skySun = { angularRadius: .021, haloRadius: .15 } as const;
+
+export function createSky() {
+  const geometry = new THREE.SphereGeometry(1, 32, 16);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      horizon: { value: new THREE.Color(RallyLook.sky) },
+      zenith: { value: new THREE.Color('#84b7cf') },
+      sunlight: { value: new THREE.Color('#fff3c9') },
+      sunDirection: { value: new THREE.Vector3(...sunOffset).normalize() },
+      diskRadius: { value: skySun.angularRadius },
+      haloRadius: { value: skySun.haloRadius },
+    },
+    vertexShader: `
+      varying vec3 vDirection;
+      void main() {
+        vDirection = position;
+        // An infinitely distant sky: rotate with the camera, never translate with it.
+        vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+        gl_Position = clip.xyww;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 horizon;
+      uniform vec3 zenith;
+      uniform vec3 sunlight;
+      uniform vec3 sunDirection;
+      uniform float diskRadius;
+      uniform float haloRadius;
+      varying vec3 vDirection;
+      void main() {
+        vec3 direction = normalize(vDirection);
+        vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.8, direction.y));
+        // Chord distance is stable at tiny angles and avoids acos at the sun centre.
+        float angle = length(direction - sunDirection);
+        float glow = (1.0 - smoothstep(diskRadius, haloRadius, angle)) * 0.36;
+        float disk = 1.0 - smoothstep(diskRadius * 0.92, diskRadius * 1.08, angle);
+        sky = mix(sky, sunlight, glow);
+        sky = mix(sky, sunlight, disk);
+        gl_FragColor = vec4(sky, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    side: THREE.BackSide, depthWrite: false, depthTest: true, toneMapped: false,
+  });
+  const sky = new THREE.Mesh(geometry, material);
+  sky.name = 'Céu e disco solar';
+  sky.frustumCulled = false;
+  sky.renderOrder = -1000;
+  sky.userData.isSky = true;
+  return sky;
+}

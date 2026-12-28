@@ -131,8 +131,10 @@ function probe(bake,x,z,channel) {
   return bake.occlusion[(v*bake.size+u)*4+channel];
 }
 assert(probe(sampleBake,0,0,0)<255, 'A caster produces baked ambient occlusion below it');
-assert(probe(sampleBake,8,6,1)<255, 'A caster shadows the ground away from the sun');
+assert(probe(sampleBake,18.75,50,1)<255, 'A caster shadows the ground away from the sun');
 assert.equal(probe(sampleBake,70,70,1),255, 'Unobstructed ground retains sunlight');
+assert(probe(sampleBake,18.75,50,2)>20,'Projected ray stores the height of its highest static blocker');
+assert.equal(probe(sampleBake,70,70,2),0,'Open rays have no blocker');
 box.geometry.dispose(); box.material.dispose();
 const casters=[...collectStaticCasters(visualRace),first.scenery.getObjectByName('Pinheiros low-poly'),first.scenery.getObjectByName('Serra facetada')];
 const baked=createBakedLighting(casters,'serra');
@@ -195,7 +197,7 @@ assert(gpuBytes<fallbackBytes*.30,'Instancing reduces repeated vertex/instance b
 // A baked shadow must be projected from each instance's transform, not the shared cube at origin.
 const instancedCaster=createInstancedBatch('test',new THREE.BoxGeometry(1,1,1),[{position:[30,5,20],scale:[12,10,12],yaw:0,color:'#fff'}]);
 const instanceBake=bakeLightPixels([instancedCaster],256);
-assert(probe(instanceBake,30,20,0)<255&&probe(instanceBake,38,26,1)<255);
+assert(probe(instanceBake,30,20,0)<255&&probe(instanceBake,48.75,70,1)<255);
 assert.equal(probe(instanceBake,0,0,1),255);
 let instancedDisposed=false;instancedCaster.addEventListener('dispose',()=>{instancedDisposed=true;});
 instancedCaster.dispose();instancedCaster.geometry.dispose();instancedCaster.material.dispose();assert(instancedDisposed);
@@ -270,6 +272,19 @@ assert(renders[0].target.depthBuffer&&!renders[1].target.depthBuffer);
 assert.equal(renders[3].scene,bloomScene);assert.equal(renders[4].clear,false);
 assert.equal(bound,null);assert(fakeRenderer.autoClear&&fakeRenderer.shadowMap.autoUpdate);
 assert.equal(currentColor.getHex(),0xaabbcc);
+const { volumetricSettings, volumetricSize } = load('volumetric-light');
+assert.deepEqual(volumetricSize(512,288),{width:384,height:216});
+assert(volumetricSettings.steps === 28 && volumetricSettings.distance === 96);
+const atlas = new THREE.DataTexture(new Uint8Array([255,255,0,255]),1,1);
+renders=[]; bloom.render(bloomScene,bloomCamera,atlas);
+assert.equal(renders.length,7,'Depth/emission mask, volumetric march, two bloom blurs, main scene and two composites');
+assert.equal(renders[1].target.width,384);
+assert.equal(renders[1].target.height,216);
+assert.equal(renders[1].target.depthBuffer,false);
+assert.equal(renders[4].scene,bloomScene);
+assert.equal(renders[5].clear,false);
+assert.equal(bound,null);
+atlas.dispose();
 renders=[];bloom.setReduced(true);bloom.render(bloomScene,bloomCamera);
 assert.equal(renders.length,1,'Reduced graphics skip all bloom passes');
 bloom.setReduced(false);renders=[];bloom.resize(844,390);framebufferComplete=false;
@@ -284,6 +299,7 @@ console.log('Bloom checks passed: emissive-only mask, depth, two-pass blur, addi
 // Camera-based motion blur: stationary/cut frames and reduced mode do not copy pixels.
 const { createMotionBlur, motionBlurStrength, projectCarBounds, motionBlurSettings } = load('motion-blur');
 assert.equal(motionBlurStrength(0,1/60),0);
+assert(motionBlurSettings.shutter < 1/40 && motionBlurSettings.maxOffset < .055);
 assert.equal(motionBlurStrength(24,1/60),0);
 assert(motionBlurStrength(65,1/60)>0);
 assert(motionBlurStrength(100,1/60)>motionBlurStrength(65,1/60));
@@ -376,3 +392,17 @@ for(let i=0;i<brushPositions.count;i++){
 assert(brushBase.boundingSphere&&brushBase.boundingBox);
 brushBase.dispose();
 console.log('Noise displacement checks passed: coherent seeded noise, varied elevations, grounded edges, safe routes and real shared brush displacement.');
+
+// A single world-fixed direction drives the sky disc, baked shadows and scattering.
+const { createSky, skySun } = load('sky');
+const { sunOffset } = load('visual-theme');
+const sky = createSky();
+assert(sky.userData.isSky && !sky.frustumCulled && !sky.material.depthWrite);
+assert(sky.material.uniforms.sunDirection.value.distanceTo(new THREE.Vector3(...sunOffset).normalize()) < 1e-8);
+assert(skySun.angularRadius > .01 && skySun.haloRadius > skySun.angularRadius);
+const chase = new THREE.PerspectiveCamera(54,16/9,.1,280);
+chase.position.set(0,4.2,9.2); chase.lookAt(0,1.75,-4.2); chase.updateMatrixWorld(true);
+const sunOnScreen = chase.position.clone().addScaledVector(sky.material.uniforms.sunDirection.value,100).project(chase);
+assert(Math.abs(sunOnScreen.x)<.95 && sunOnScreen.y<.98 && sunOnScreen.y>0,'Sun is in the default chase camera sky');
+sky.geometry.dispose(); sky.material.dispose();
+console.log('Sky checks passed: world-fixed sun, shared direction and chase-camera visibility.');

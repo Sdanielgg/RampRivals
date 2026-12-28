@@ -38,7 +38,15 @@ Os materiais emissivos usam `MeshStandardMaterial.emissive` para faróis, travõ
 
 ### Motion blur
 
-`src/game/motion-blur.ts` calcula um vetor de movimento entre as matrizes da câmara atual e anterior. A partir de 24 km/h, cinco amostras do framebuffer espalham o movimento no sentido calculado, com intensidade gradual e limite máximo. A profundidade aproximada favorece o asfalto próximo e a caixa projetada do carro protege a sua nitidez. A interface continua separada da cena 3D. A câmara livre, reinícios, gráficos reduzidos e dispositivos sem cópia de framebuffer ficam sem este efeito. É uma aproximação de movimento da câmara em screen space, não um motion blur por objeto com vetores de velocidade e profundidade reais.
+`src/game/motion-blur.ts` calcula um vetor de movimento entre as matrizes da câmara atual e anterior. A partir de 24 km/h, cinco amostras do framebuffer espalham o movimento no sentido calculado, com intensidade gradual e limite máximo. A exposição passa de 1/40 para 1/60 s, com menor deslocamento máximo e mistura mais suave. A profundidade aproximada favorece o asfalto próximo e a caixa projetada do carro protege a sua nitidez. A interface continua separada da cena 3D. A câmara livre, reinícios, gráficos reduzidos e dispositivos sem cópia de framebuffer ficam sem este efeito. É uma aproximação de movimento da câmara em screen space, não um motion blur por objeto com vetores de velocidade e profundidade reais.
+
+### Céu e sol
+
+O céu usa um shader procedural com gradiente atmosférico, disco solar e halo angular. A mesma direção solar, definida em `visual-theme.ts`, é usada pela luz direcional, pelo atlas de sombras e pela dispersão volumétrica. O céu permanece infinito e visível em qualidade reduzida; a câmara de seguimento foi ligeiramente reenquadrada para mostrar o sol baixo no horizonte.
+
+### Volumetric light
+
+`src/game/volumetric-light.ts` integra a dispersão da luz solar em 28 amostras ao longo dos raios da câmara, numa névoa cuja densidade diminui com a altura. O canal azul do atlas de baked lighting guarda a altura dos obstáculos na projeção solar, permitindo sombras volumétricas de árvores, montanhas e estruturas. A máscara de bloom guarda a profundidade no canal alfa, limitando cada raio à superfície visível. O efeito usa um render target RGBA8 de até 384 px, sem renderizar novamente a geometria. É uma aproximação de dispersão única com sombras estáticas, não iluminação volumétrica física completa. Gráficos reduzidos e framebuffers incompatíveis mantêm a imagem normal.
 
 ### Bloom seletivo
 

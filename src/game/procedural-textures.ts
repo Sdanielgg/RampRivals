@@ -116,7 +116,28 @@ export function texturePixels(kind: TextureKind) {
 
 export function createProceduralTextures() {
   const cache = new Map<TextureKind, THREE.DataTexture>();
+  let glow: THREE.DataTexture | undefined;
+  let enableGlow = true;
   return {
+    getGlow() {
+      if (!glow) {
+        const size = 64;
+        const pixels = new Uint8Array(size * size * 4);
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+          const radius = Math.hypot((x + .5) / size * 2 - 1, (y + .5) / size * 2 - 1);
+          const alpha = Math.max(0, 1 - radius) ** 2.2;
+          const index = (y * size + x) * 4;
+          pixels[index] = pixels[index + 1] = pixels[index + 2] = 255;
+          pixels[index + 3] = Math.round(alpha * 255);
+        }
+        glow = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+        glow.name = 'Procedural / halo'; glow.colorSpace = THREE.SRGBColorSpace;
+        glow.magFilter = glow.minFilter = THREE.LinearFilter; glow.needsUpdate = true;
+      }
+      return glow;
+    },
+    glowsEnabled: () => enableGlow,
+    setGlowEnabled(enabled: boolean) { enableGlow = enabled; },
     get(kind: TextureKind) {
       let texture = cache.get(kind);
       if (!texture) {
@@ -136,6 +157,7 @@ export function createProceduralTextures() {
     dispose() {
       cache.forEach(texture => texture.dispose());
       cache.clear();
+      glow?.dispose(); glow = undefined;
     },
   };
 }

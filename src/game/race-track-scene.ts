@@ -4,6 +4,8 @@ import { batchModel } from './trail-models';
 import { RallyLook, seededRandom } from './visual-theme';
 import { blockLabel } from './block-label';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
+import { emissiveMaterial } from './emissive';
+import { markBakedReceiver } from './baked-lighting';
 
 export function createRaceTrack(textures?: ProceduralTextures) {
   const group = new THREE.Group(); group.name = 'Circuito da Serra';
@@ -33,6 +35,7 @@ export function createRaceTrack(textures?: ProceduralTextures) {
     if (textures && (striped || tinted || material === gravel)) {
       textureMesh(mesh, textures, tinted ? 'asphalt' : striped ? 'concrete' : 'dirt', tinted ? 3.2 : 1.8, 'ground');
     }
+    markBakedReceiver(mesh);
     mesh.receiveShadow = true; group.add(mesh);
   }
   const half = raceTrack.width / 2;
@@ -69,6 +72,7 @@ export function createRaceTrack(textures?: ProceduralTextures) {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
     if (textures && name === 'Barreiras do circuito') textureMesh(mesh, textures, 'concrete', 1.5);
+    if (name === 'Linha de partida') markBakedReceiver(mesh);
     mesh.name = name; mesh.receiveShadow = true; group.add(mesh); return mesh;
   }
   coloredBoxes('Barreiras do circuito', raceBarriers.map((rail, i) => ({
@@ -79,7 +83,10 @@ export function createRaceTrack(textures?: ProceduralTextures) {
   function box(w: number, h: number, d: number, x: number, y: number, z: number, material = white) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z); mesh.receiveShadow = true;
-    if (textures && material === asphalt) textureMesh(mesh, textures, 'asphalt', 3.2, 'ground');
+    if (material === asphalt) {
+      if (textures) textureMesh(mesh, textures, 'asphalt', 3.2, 'ground');
+      markBakedReceiver(mesh);
+    }
     (material === white ? markings : group).add(mesh); return mesh;
   }
   // A level access road meets the opening in the outer rail.
@@ -97,7 +104,7 @@ export function createRaceTrack(textures?: ProceduralTextures) {
     for (const side of [-1, 1]) box(0.12, 0.004, 4.4, spawn.x + side * 1.4, 0.022, spawn.z);
   }
   for (const side of [-1, 1]) box(0.3, 5, 0.3, finish.x + side * 9, 2.5, finish.z, dark).castShadow = true;
-  const yellow = new THREE.MeshStandardMaterial({ color: RallyLook.amber, roughness: 0.7 });
+  const yellow = emissiveMaterial(RallyLook.amber, .7, 'gantry lights');
   box(18.3, .72, .4, finish.x, 5, finish.z, dark).castShadow = true;
   for (const side of [-1, 1]) {
     box(2.6, .12, .48, finish.x + side * 6.4, 4.77, finish.z, yellow);
@@ -116,6 +123,6 @@ export function createRaceTrack(textures?: ProceduralTextures) {
     arrow.position.set(point.x, 0.022, point.z); arrow.rotation.y = Math.atan2(point.dx, point.dz); markings.add(arrow);
   }
   batchModel(markings);
-  markings.children.forEach(mesh => { mesh.castShadow = false; });
+  markings.children.forEach(mesh => { mesh.castShadow = false; if (mesh instanceof THREE.Mesh) markBakedReceiver(mesh); });
   return group;
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { VehicleSpec } from './vehicles';
 import { RallyLook } from './visual-theme';
 
-type Materials = Record<'paint' | 'dark' | 'metal' | 'glass' | 'lamp' | 'red', THREE.MeshStandardMaterial>;
+type Materials = Record<'paint' | 'dark' | 'metal' | 'glass' | 'lamp' | 'red' | 'marker', THREE.MeshStandardMaterial>;
 type Profile = number[][];
 
 // Hermite sections keep the skin tangent continuous around the nose and arches.
@@ -25,7 +25,7 @@ export function addGT3Body(body: THREE.Group, materials: Materials, spec: Vehicl
   const glass = new THREE.MeshStandardMaterial({ color: RallyLook.glass, roughness: .24, metalness: .2 });
   const ivory = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.ivory, roughness: .62 });
   const amber = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.amber, roughness: .7, flatShading: true });
-  const tail = new THREE.MeshStandardMaterial({ color: '#ed263c', emissive: '#d11326', emissiveIntensity: 0.8, roughness: 0.3 });
+  const tail = new THREE.MeshStandardMaterial({ name: 'tail', color: '#ff3827', emissive: '#ff3827', emissiveIntensity: .8, roughness: .3 });
   const maxWidth = (spec.track + spec.wheelWidth / 2 + 0.025) / spec.widthScale;
   // z, width fraction, shoulder height, bonnet height.
   const sections = [
@@ -210,7 +210,7 @@ export function addGT3Body(body: THREE.Group, materials: Materials, spec: Vehicl
     geometry.rotateY(Math.PI / 2); geometry.translate(side * .46 - .02, 0, 0);
     add('GT3 swan-neck wing support', geometry, carbon);
     box(.025, .19, .40, side * span / 2, 1.28, 1.45, carbon);
-    const tow = add('GT3 tow eye', new THREE.TorusGeometry(.043, .009, 6, 16), tail); tow.position.set(side * .32, -.14, side * 1.94);
+    const tow = add('GT3 tow eye', new THREE.TorusGeometry(.043, .009, 6, 16), materials.marker); tow.position.set(side * .32, -.14, side * 1.94);
   }
   tube('GT3 roof antenna', [new THREE.Vector3(0, 1.17, .30), new THREE.Vector3(0, 1.34, .37)], .008, carbon, 4);
 }

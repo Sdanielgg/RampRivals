@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { economyRamp, economyRampHeights, racePickups } from './economy-course';
 import { RallyLook } from './visual-theme';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
+import { glowSprite } from './emissive';
+import { markBakedReceiver } from './baked-lighting';
 
 export function createEconomyScene(textures?: ProceduralTextures) {
   const group = new THREE.Group(); group.name = 'Economia do circuito v2'; group.visible = false;
@@ -12,14 +14,17 @@ export function createEconomyScene(textures?: ProceduralTextures) {
   }
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices); geometry.computeVertexNormals();
   const ramp = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: RallyLook.gravel, roughness: 0.9 })); if (textures) textureMesh(ramp, textures, 'dirt', 2.4, 'ground');
+  markBakedReceiver(ramp);
   ramp.receiveShadow = true; group.add(ramp);
   const coinGeometry = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 12);
   const fuelGeometry = new THREE.BoxGeometry(0.65, 0.8, 0.45);
-  const coinMaterial = new THREE.MeshStandardMaterial({ color: RallyLook.amber, metalness: 0.5, roughness: 0.35 });
-  const fuelMaterial = new THREE.MeshStandardMaterial({ color: '#71d6b0', roughness: 0.65 });
+  const coinMaterial = new THREE.MeshStandardMaterial({ color: RallyLook.amber, emissive: RallyLook.amber, emissiveIntensity: .9, metalness: .35, roughness: .35 });
+  const fuelMaterial = new THREE.MeshStandardMaterial({ color: '#71d6b0', emissive: '#49e2ab', emissiveIntensity: .75, roughness: .65 });
   const pickups = racePickups.map(p => {
     const mesh = new THREE.Mesh(p.kind === 'coin' ? coinGeometry : fuelGeometry, p.kind === 'coin' ? coinMaterial : fuelMaterial);
-    mesh.position.set(p.x, p.y, p.z); if (p.kind === 'coin') mesh.rotation.x = Math.PI / 2; group.add(mesh); return mesh;
+    mesh.position.set(p.x, p.y, p.z); if (p.kind === 'coin') mesh.rotation.x = Math.PI / 2;
+    if (textures) mesh.add(glowSprite(textures, p.kind === 'coin' ? RallyLook.amber : '#49e2ab', 1.35, 1.35, .28));
+    group.add(mesh); return mesh;
   });
   let previous: string[] | null = null;
   return { group, update(collected: string[]) {

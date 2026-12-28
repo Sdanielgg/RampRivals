@@ -5,7 +5,7 @@ const path = require('node:path');
 const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
-const sourceFiles = new Set(['jeep', 'trail-models', 'gt3-model', 'vehicles', 'visual-theme', 'procedural-textures']);
+const sourceFiles = new Set(['jeep', 'trail-models', 'gt3-model', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive']);
 const port = 4174;
 
 // Local-only studio: render the exact same procedural models used by the game.
@@ -22,6 +22,8 @@ import { createJeep } from '/model/jeep.js';
 import { vehicles } from '/model/vehicles.js';
 import { createProceduralTextures } from '/model/procedural-textures.js';
 const textures=createProceduralTextures();
+// Transparent PNG compositing uses the emissive lenses, not additive screen-space halos.
+textures.setGlowEnabled(false);
 
 const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true, preserveDrawingBuffer:true });
 renderer.setSize(900,600);
@@ -40,7 +42,7 @@ function render(id){
  if(modelRoot){
    scene.remove(modelRoot);
    const geometries=new Set(),materials=new Set();
-   modelRoot.traverse(part=>{if(part.isMesh){geometries.add(part.geometry);(Array.isArray(part.material)?part.material:[part.material]).forEach(m=>materials.add(m))}});
+   modelRoot.traverse(part=>{if(part.isMesh){geometries.add(part.geometry);(Array.isArray(part.material)?part.material:[part.material]).forEach(m=>materials.add(m))}else if(part.isSprite){materials.add(part.material)}});
    geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());
  }
  selected=id;

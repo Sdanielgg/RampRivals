@@ -432,14 +432,20 @@ assert.equal(renderedScene.getObjectByName('Marcações agrupadas').children.len
 const visibleMeshes = () => { let count = 0; renderedScene.traverseVisible(object => { if (object.isMesh || object.isLineSegments) count++; }); return count; };
 const normalMeshes = visibleMeshes();
 const normalFar = renderedCamera.far;
+const normalFog = renderedScene.fog.density;
+assert(renderedScene.fog.isFogExp2, 'The world uses exponential fog');
+assert(1 - Math.exp(-(normalFog ** 2) * 38 ** 2) < .12, 'Nearby checkpoints stay clear');
+assert(1 - Math.exp(-(normalFog ** 2) * normalFar ** 2) > .97, 'Distant scenery blends into the sky before clipping');
 testScene.setReducedGraphics(true); testScene.frame(1/60, emptyControls());
 const reducedMeshes = visibleMeshes();
 assert(reducedMeshes < normalMeshes, 'Reduced detail removes only decorative render submissions');
 assert.equal(currentRenderer.shadowMap.enabled, false, 'Reduced quality removes the shadow pass');
 assert(renderedCamera.far < normalFar);
+assert(renderedScene.fog.density > normalFog, 'Reduced graphics masks its shorter draw distance');
 assert(renderedScene.getObjectByName('Circuito da Serra').visible, 'Track geometry remains visible');
 testScene.setReducedGraphics(false); testScene.frame(1/60, emptyControls());
 assert.equal(visibleMeshes(),normalMeshes);assert.equal(currentRenderer.shadowMap.enabled,true);assert.equal(renderedCamera.far,normalFar);
+assert.equal(renderedScene.fog.density,normalFog, 'Normal fog density is restored');
 console.log(`Render structure: ${normalMeshes} visible mesh/line submissions normal, ${reducedMeshes} reduced, no shadow pass in reduced. CPU fixture; not measured GPU draw calls or FPS.`);
 
 assert.equal(testScene.startChallenge().phase, 'countdown');
@@ -544,14 +550,18 @@ const markers=renderedScene.getObjectByName('Checkpoints do circuito');
 const economyVisual=renderedScene.getObjectByName('Economia do circuito v2');
 assert(markers.children.every(gate=>gate.children.length===1),'Each checkpoint uses one batched mesh');
 let releasedNetworkGeometry=0;const trackedGeometry=new Set();const trackedMaterials=new Set();let releasedMaterials=0;
+const spriteGeometry=new Set();let releasedSpriteGeometry=0;
 for(const root of [markers,economyVisual])root.traverse(object=>{
- if(object.geometry&&!trackedGeometry.has(object.geometry)){trackedGeometry.add(object.geometry);object.geometry.addEventListener('dispose',()=>releasedNetworkGeometry++);}
+ // Three shares sprite quad geometry globally; only its material belongs to this mode.
+ if(object.isSprite&&object.geometry&&!spriteGeometry.has(object.geometry)){spriteGeometry.add(object.geometry);object.geometry.addEventListener('dispose',()=>releasedSpriteGeometry++);}
+ if(!object.isSprite&&object.geometry&&!trackedGeometry.has(object.geometry)){trackedGeometry.add(object.geometry);object.geometry.addEventListener('dispose',()=>releasedNetworkGeometry++);}
  const materials=Array.isArray(object.material)?object.material:[object.material];
  for(const material of materials)if(material&&!trackedMaterials.has(material)){trackedMaterials.add(material);material.addEventListener('dispose',()=>releasedMaterials++);}
 });
 testScene.leaveNetwork('jeep');
 assert.equal(releasedNetworkGeometry,trackedGeometry.size,'All mode-owned online geometry is released once');
 assert.equal(releasedMaterials,trackedMaterials.size,'All online marker/pickup materials are released once');
+assert(spriteGeometry.size > 0 && releasedSpriteGeometry === 0,'Shared sprite geometry remains available after releasing its mode');
 assert(!renderedScene.getObjectByName('Checkpoints do circuito')&&!renderedScene.getObjectByName('Economia do circuito v2'));
 testScene.dispose();
 testScene.dispose(); // cleanup is idempotent even after context replacement/unmount

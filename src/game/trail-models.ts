@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { VehicleSpec } from './vehicles';
 import { RallyLook } from './visual-theme';
 
-type Materials = Record<'paint' | 'dark' | 'metal' | 'glass' | 'lamp' | 'red', THREE.MeshStandardMaterial>;
+type Materials = Record<'paint' | 'dark' | 'metal' | 'glass' | 'lamp' | 'red' | 'marker', THREE.MeshStandardMaterial>;
 type Point = [number, number, number];
 
 // Each model is authored in chassis space: front is -Z, wheels rotate about X.
@@ -250,7 +250,7 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
       tube([[side * .65, 1.57, .51], [side * .75, .64, 1.53]], .04, trim);
       tube([[side * .73, .57, -.36], [side * .78, .79, -.05], [side * .78, .79, .48], [side * .73, .57, .69]], .033, trim);
       disc(.135, .055, [side * .49, .52, -1.825], m.lamp);
-      box([.13, .08, .04], [side * .69, .32, -1.82], m.red);
+      box([.13, .08, .04], [side * .69, .32, -1.82], m.marker);
       box([.17, .15, .05], [side * .59, .68, 1.80], m.red);
       tube([[side * .73, -.13, -.62], [side * .92, -.13, -.50], [side * .92, -.13, .65], [side * .73, -.13, .76]], .04, trim);
     }
@@ -279,7 +279,7 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
       box([.08, .22, .15], [side * 1.00, 1.01, -.39], trim, .025);
       disc(.135, .04, [side * .65, .54, -1.81], m.lamp);
       disc(.048, .045, [side * .86, .64, -1.81], m.lamp);
-      disc(.044, .045, [side * .86, .45, -1.81], m.red);
+      disc(.044, .045, [side * .86, .45, -1.81], m.marker);
       for (const y of [.31, .47]) disc(.055, .04, [side * .64, y, 1.81], m.red);
       box([.13, .035, 1.1], [side * .79, .60, -1.09], trim);
     }

@@ -4,6 +4,7 @@ import { addGT3Body, createGT3Wheel } from './gt3-model';
 import { addTrailBody, batchModel, createTrailWheel } from './trail-models';
 import { RallyLook } from './visual-theme';
 import { textureVehicle, type ProceduralTextures } from './procedural-textures';
+import { attachVehicleLighting, emissiveMaterial } from './emissive';
 
 export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: ProceduralTextures) {
   const body = new THREE.Group();
@@ -13,9 +14,10 @@ export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: Procedu
   const rubber = new THREE.MeshStandardMaterial({ name: 'rubber', color: '#20292c', roughness: .96, flatShading: true });
   const metal = new THREE.MeshStandardMaterial({ name: 'metal', color: '#a7b6ba', roughness: .56, metalness: .26 });
   const glass = new THREE.MeshStandardMaterial({ color: RallyLook.glass, roughness: .28, metalness: .15 });
-  const lamp = new THREE.MeshStandardMaterial({ color: '#fff3d4', emissive: '#eac77b', emissiveIntensity: .48 });
-  const red = new THREE.MeshStandardMaterial({ color: '#c83e31', emissive: '#751b18', emissiveIntensity: .35 });
-  const materials = { paint, dark, metal, glass, lamp, red };
+  const lamp = emissiveMaterial('#ffe7b0', 1.65, 'headlamp');
+  const red = emissiveMaterial('#ff3827', .8, 'tail');
+  const marker = emissiveMaterial('#cf4836', .32, 'marker');
+  const materials = { paint, dark, metal, glass, lamp, red, marker };
   let appliedColor = spec.color;
   if (spec.id === 'gt3') addGT3Body(body, materials, spec);
   else addTrailBody(body, materials, spec);
@@ -30,7 +32,8 @@ export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: Procedu
   // Independent suspension transforms can share one set of wheel geometries.
   const firstWheel = wheel();
   if (textures) { textureVehicle(body, textures); textureVehicle(firstWheel, textures); }
+  const setBrakeLights = attachVehicleLighting(body, spec, textures);
   firstWheel.userData.vehicleWheel = true;
-  return { body, setColor: (color: string) => { if (color !== appliedColor) { paint.color.set(color); appliedColor = color; } },
+  return { body, setBrakeLights, setColor: (color: string) => { if (color !== appliedColor) { paint.color.set(color); appliedColor = color; } },
     wheels: [firstWheel, firstWheel.clone(), firstWheel.clone(), firstWheel.clone()] };
 }

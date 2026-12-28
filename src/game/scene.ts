@@ -20,6 +20,7 @@ import { graphicQuality } from './interface-config';
 import { createLandscape } from './landscape';
 import { RallyLook } from './visual-theme';
 import { createProceduralTextures, textureMesh } from './procedural-textures';
+import { applyBakedLighting, collectStaticCasters, createBakedLighting, markBakedReceiver, type BakedLighting } from './baked-lighting';
 
 const sessionBestTimes: Partial<Record<VehicleId, number>> = {};
 
@@ -41,12 +42,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
   const textures = createProceduralTextures();
-  scene.add(createRaceTrack(textures));
+  const raceTrack = createRaceTrack(textures); scene.add(raceTrack);
   let challengeScene: ReturnType<typeof createChallengeScene> | null = null;
   const challenge = createChallengeRun(sessionBestTimes);
   let circuitMarkers: ReturnType<typeof createCircuitMarkers> | null = null;
   let economyScene: ReturnType<typeof createEconomyScene> | null = null;
-  const fog = new THREE.Fog(RallyLook.sky, 88, 245); scene.fog = fog;
+  // Exponential-squared haze adds depth without obscuring the road near the car.
+  const fog = new THREE.FogExp2(RallyLook.sky, graphicQuality.normalFogDensity); scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(46, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
   scene.add(new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8));
   const sun = new THREE.DirectionalLight('#fff0cb', 2.35);
@@ -61,7 +63,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const grid = new THREE.GridHelper(42, 14, '#b1ad92', '#b1ad92');
   const decoration = new THREE.Group(); scene.add(decoration);
   const landscape = createLandscape(worldBoundary + 10, textures);
-  scene.add(landscape.ground); decoration.add(landscape.scenery);
+  scene.add(landscape.ground, landscape.scenery);
   grid.position.y = 0.014;
   (grid.material as THREE.Material).transparent = true;
   (grid.material as THREE.Material).opacity = 0.32; decoration.add(grid);
@@ -94,6 +96,17 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const terrainMesh = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
   textureMesh(terrainMesh, textures, 'dirt', 3.6, 'ground');
   terrainMesh.castShadow = true; terrainMesh.receiveShadow = true; scene.add(terrainMesh);
+  // The main two landscape batches remain visible in reduced mode, so their baked shadows still make sense.
+  const trees = landscape.scenery.getObjectByName('Pinheiros low-poly') as THREE.Mesh;
+  const mountains = landscape.scenery.getObjectByName('Serra facetada') as THREE.Mesh;
+  const baseCasters = [...collectStaticCasters(raceTrack), trees, mountains];
+  const baseLighting = createBakedLighting(baseCasters, 'serra');
+  let challengeLighting: BakedLighting | null = null;
+  const staticReceivers = [landscape.ground, pad, terrainMesh, raceTrack];
+  [landscape.ground, pad, terrainMesh].forEach(markBakedReceiver);
+  staticReceivers.forEach(root => applyBakedLighting(root, baseLighting));
+  // Baked props no longer submit real-time shadows; cars and physical terrain still do.
+  baseCasters.forEach(mesh => { mesh.castShadow = false; });
   // Flags mark the entrance and each challenge without invisible collision walls.
   const poleGeometry = new THREE.CylinderGeometry(0.045, 0.045, 2.5, 5);
   const flagGeometry = new THREE.BoxGeometry(0.7, 0.4, 0.06);
@@ -146,6 +159,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         geometries.add(object.geometry);
         const list = Array.isArray(object.material) ? object.material : [object.material];
         list.forEach(material => materials.add(material));
+      } else if (object instanceof THREE.Sprite) {
+        // Sprite geometry is shared by Three. Only its per-object material is disposed here.
+        materials.add(object.material);
       }
     }));
     geometries.forEach(geometry => geometry.dispose()); materials.forEach(material => material.dispose());
@@ -156,6 +172,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   function releaseChallenge() {
     if (!challengeScene) return;
     scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;
+    staticReceivers.forEach(root => applyBakedLighting(root, baseLighting));
   }
   function releaseNetworkVisuals() {
     for (const item of [economyScene, circuitMarkers]) if (item) { scene.remove(item.group); disposeObjects([item.group], 'materials' in item ? item.materials : []); }
@@ -237,6 +254,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     const run = frameInfo.challenge;
     const blocked = run.phase === 'countdown' || run.phase === 'finished';
     const telemetry = onlineSession ? renderOnline() : physics.step(dt, blocked ? blockedControls : controls, gearing);
+    jeep.setBrakeLights(!blocked && controls.brake);
     const level = challengeScene ? challenge.step(Math.min(dt, .05), physics.chassis.position) : run;
     challengeScene?.update(level.passed);
     if (!onlineSession) {
@@ -303,7 +321,14 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
       decoration.visible = !reduced;
-      fog.near = reduced ? 65 : 88; fog.far = reduced ? 165 : 245;
+      for (const name of ['Vegetação rasteira', 'Nuvens geométricas']) {
+        const detail = landscape.scenery.getObjectByName(name); if (detail) detail.visible = !reduced;
+      }
+      textures.setGlowEnabled(!reduced);
+      scene.traverse(object => {
+        if (object.userData.isGlow) object.visible = !reduced && object.userData.glowActive !== false;
+      });
+      fog.density = reduced ? graphicQuality.reducedFogDensity : graphicQuality.normalFogDensity;
       camera.far = reduced ? graphicQuality.reducedFar : graphicQuality.normalFar; camera.updateProjectionMatrix();
       if (reduced && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     },
@@ -325,7 +350,10 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     setNetworkSnapshot(snapshot: RoomSnapshot, sessionId: string) {
       if (onlineSession === sessionId && snapshots.length && snapshot.tick <= snapshots[snapshots.length - 1].state.tick) return;
       const round = snapshot.tournament;
-      if (snapshot.economy && !economyScene) { economyScene = createEconomyScene(textures); scene.add(economyScene.group); }
+      if (snapshot.economy && !economyScene) {
+        economyScene = createEconomyScene(textures); scene.add(economyScene.group);
+        applyBakedLighting(economyScene.group, baseLighting);
+      }
       if (round && !circuitMarkers) { circuitMarkers = createCircuitMarkers(); scene.add(circuitMarkers.group); }
       if (economyScene) {
         economyScene.group.visible = !!snapshot.economy && (round?.phase === 'race' || round?.phase === 'countdown' || round?.phase === 'results');
@@ -364,6 +392,11 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       this.setVehicle(id, 'garage'); physics.dispose(); physics = createPhysics(id, undefined, true);
       physics.reset(challengeSpawn); frameInfo.challenge = challenge.start(id);
       challengeScene = createChallengeScene(textures); scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
+      const courseCasters = collectStaticCasters(challengeScene.group);
+      challengeLighting ??= createBakedLighting([...baseCasters, ...courseCasters], 'challenge');
+      courseCasters.forEach(mesh => { mesh.castShadow = false; });
+      staticReceivers.forEach(root => applyBakedLighting(root, challengeLighting!));
+      applyBakedLighting(challengeScene.group, challengeLighting);
       snapCamera = true; orbit.cancel();
       return challenge.status();
     },
@@ -387,6 +420,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
+      baseLighting.dispose(); challengeLighting?.dispose();
       textures.dispose(); renderer.dispose(); physics.dispose();
     },
   };

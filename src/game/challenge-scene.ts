@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { batchModel } from './trail-models';
 import { RallyLook, seededRandom } from './visual-theme';
 import { projectUV, textureMesh, type ProceduralTextures } from './procedural-textures';
+import { glowSprite, setGlowActive } from './emissive';
+import { markBakedReceiver } from './baked-lighting';
 import { challengeBlocks, challengeGates, challengeHalfWidthAt, challengeHeightAt, challengeRacingLine, challengeRails, challengeSamples, challengeTunnel } from './challenge-course';
 
 export function createChallengeScene(textures?: ProceduralTextures) {
@@ -46,6 +48,7 @@ export function createChallengeScene(textures?: ProceduralTextures) {
   }
   const road = new THREE.Mesh(roadGeometry, textures ? [asphalt, dirt] : asphalt);
   if (!textures) dirt.dispose();
+  markBakedReceiver(road);
   road.receiveShadow = true; group.add(road);
   function box(parent: THREE.Group, size: [number, number, number], position: [number, number, number], material: THREE.Material, yaw = 0) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material); mesh.position.set(...position); mesh.rotation.y = yaw;
@@ -86,6 +89,7 @@ export function createChallengeScene(textures?: ProceduralTextures) {
     box(scenery, [.25,1.1,.3], [-200+side*2.9,.55,z], dark);
   }
   batchModel(scenery);
+  scenery.traverse(object => { if (object instanceof THREE.Mesh) markBakedReceiver(object); });
   if (textures) scenery.traverse(object => {
     if (object instanceof THREE.Mesh && (object.material === pale || object.material === dark || object.material === red)) {
       textureMesh(object, textures, 'concrete', 1.6);
@@ -108,6 +112,10 @@ export function createChallengeScene(textures?: ProceduralTextures) {
     });
     batchModel(frame); return material;
   });
+  const halos = textures ? [-1, 1].map(() => {
+    const halo = glowSprite(textures, RallyLook.amber, 1.5, 1.5, .42);
+    setGlowActive(halo, false, textures); group.add(halo); return halo;
+  }) : [];
   let previous = -1;
   return {
     group,
@@ -116,8 +124,18 @@ export function createChallengeScene(textures?: ProceduralTextures) {
       previous = passed;
       gateMaterials.forEach((material, index) => {
         material.color.set(index < passed ? '#78a47a' : index === passed ? '#ffd17c' : '#647071');
-        material.emissive.set(index === passed ? '#8c5b1b' : '#000000');
+        material.emissive.set(index < passed ? '#71b891' : index === passed ? RallyLook.amber : '#000000');
+        material.emissiveIntensity = index === passed ? 1.65 : index < passed ? .20 : 0;
       });
+      if (textures) {
+        const next = challengeGates[passed];
+        halos.forEach((halo, i) => {
+          setGlowActive(halo, !!next, textures);
+          if (!next) return;
+          const side = i === 0 ? -1 : 1;
+          halo.position.set(next.x + next.nx * side * next.halfWidth, challengeHeightAt(next.x, next.z) + 4.12, next.z + next.nz * side * next.halfWidth);
+        });
+      }
     },
   };
 }

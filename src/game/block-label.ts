@@ -29,5 +29,9 @@ export function blockLabel(text: string, pixel: number) {
     column += letter[0].length + 1;
   }
   cube.dispose();
-  return builder.mesh('RAMP RIVALS', true);
+  const sign = builder.mesh('RAMP RIVALS');
+  if (sign.material instanceof THREE.MeshStandardMaterial) {
+    sign.material.emissive.set('#ffe5a7'); sign.material.emissiveIntensity = .42;
+  }
+  return sign;
 }

@@ -8,9 +8,21 @@ No menu principal, abre a **Garagem** para escolher o carro. Seleciona um **Perc
 
 ## Visual 3D procedural
 
-A paisagem é gerada por código em `src/game/landscape.ts`: chão triangulado, montanhas facetadas, pinheiros e vegetação com uma semente fixa. O cenário decorativo não modifica as colisões, a largura das pistas nem as alturas do terreno; o modo de gráficos reduzidos oculta essa decoração. As cores comuns estão em `src/game/visual-theme.ts`.
+A paisagem é gerada por código em `src/game/landscape.ts`: chão triangulado, montanhas facetadas, pinheiros e vegetação com uma semente fixa. O cenário decorativo não modifica as colisões, a largura das pistas nem as alturas do terreno; o modo de gráficos reduzidos oculta os elementos decorativos mais pequenos, mantendo os pinheiros e as montanhas. As cores comuns estão em `src/game/visual-theme.ts`.
 
 As texturas dos materiais também são geradas por código, em `src/game/procedural-textures.ts`: asfalto granulado, terra, relva, pedra com veios, cimento, pintura, metal escovado, borracha e folhagem. São nove mapas RGBA de 128×128, repetíveis, com mipmaps e partilhados por toda a cena. As coordenadas UV definem a escala de cada padrão; nenhuma textura altera a geometria ou as colisões.
+
+### Neblina exponencial
+
+O cenário utiliza `THREE.FogExp2`, que aumenta gradualmente a neblina com a profundidade da câmara. A densidade normal (0,0075) preserva a leitura dos obstáculos próximos; nos gráficos reduzidos (0,0115) a neblina disfarça a menor distância de desenho. O efeito não altera as regras nem a física.
+
+### Baked lighting
+
+`src/game/baked-lighting.ts` projeta, uma vez durante o carregamento, os triângulos dos objetos estáticos na direção do sol sobre uma atlas de 1024×1024. Um mapa guarda visibilidade solar e oclusão ambiente; o outro aproxima a luz difusa refletida. Usa UVs secundárias (`uv1`), independentes das texturas dos materiais. O cenário normal e o desafio têm bakes separados, reutilizados durante a sessão. Não é uma simulação de iluminação global por path tracing: é uma aproximação determinística, leve e adequada à escala do jogo.
+
+As árvores, montanhas e estruturas fixas não precisam de recalcular as suas sombras em cada frame. Os carros e o relevo físico continuam com sombras dinâmicas; os gráficos reduzidos mantêm a iluminação pré-calculada, sem o custo desse passe de sombras em tempo real.
+
+Os materiais emissivos usam `MeshStandardMaterial.emissive` para faróis, travões, letreiro, checkpoints e objetos de competição. Os halos são sprites aditivos com uma textura radial de 64×64 gerada por código, sem pós-processamento global. O brilho dos travões reage ao comando de travagem local; os checkpoints continuam a usar o estado real da corrida. Os gráficos reduzidos desativam os halos, mas mantêm as cores e os materiais emissivos.
 
 Os veículos continuam a ser criados em `jeep.ts`, `trail-models.ts` e `gt3-model.ts`, usando as dimensões físicas de cada carro. A garagem usa imagens transparentes renderizadas a partir desses mesmos modelos. Para as regenerar, executa `npm run preview:vehicles`, abre http://127.0.0.1:4174, escolhe cada carro e guarda o PNG correspondente em `assets/menu/`. O estúdio funciona apenas no computador local.
 

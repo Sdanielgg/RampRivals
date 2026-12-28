@@ -4,6 +4,9 @@ import { PaintedMesh, seededRandom } from './visual-theme';
 import { displaceBrush, displacementNoise } from './noise-displacement';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { textureMesh, type ProceduralTextures, type TextureKind } from './procedural-textures';
+import { treeSpecies,treeDimensions,type TreeSpecies } from './tree-geometry';
+import { createTreeLOD } from './tree-lod';
+import { addStuntVegetation } from './stunt-vegetation';
 
 export const stuntGroundGrid = { size: 1120, divisions: 112, centerX: 650 } as const;
 
@@ -56,48 +59,28 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
     textureMesh(mesh, textures, kind, size);
     group.add(mesh);
   }
-  const trunks: StaticInstance[] = [], birches: StaticInstance[] = [], conifers: StaticInstance[] = [];
-  const broadleaf: StaticInstance[] = [], poplars: StaticInstance[] = [], scrub: StaticInstance[] = [];
+  const trees:Record<TreeSpecies,StaticInstance[]>={pine:[],oak:[],birch:[],poplar:[]};
+  const scrub: StaticInstance[] = [];
   const granite: StaticInstance[] = [], slate: StaticInstance[] = [], sandstone: StaticInstance[] = [];
   const greens = ['#486b3e', '#60834a', '#729450', '#3d694b', '#758b49'];
   const choice = <T>(values: T[]) => values[Math.floor(random() * values.length)];
   const put = (items: StaticInstance[], x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw: number, color: string) =>
     items.push({ position: [x, y, z], scale: [sx, sy, sz], yaw, color });
   function tree(x: number, z: number, type: number) {
-    const h = 4.2 + random() * 4.9, yaw = random() * Math.PI * 2;
-    const radius = type === 1 ? h * .38 : h * .27;
-    if (!clear(x, z, radius)) return;
-    occupied.push({ x, z, radius });
-    const base = stuntMeadowSurface(x, z) - .13;
-    if (type === 0) {
-      put(trunks,x,base+h*.33,z,h*.045,h*.66,h*.045,yaw,'#67503a');
-      for (let j=0;j<3;j++) {
-        const r=h*(.31-j*.065);
-        put(conifers,x,base+h*(.43+j*.19),z,r,h*.52,r,yaw+j*.23,choice(['#3a5b43','#466c49','#57794c']));
-      }
-    } else if (type === 1) {
-      put(trunks,x,base+h*.33,z,h*.066,h*.66,h*.066,yaw,'#72543c');
-      put(broadleaf,x,base+h*.72,z,h*.27,h*.29,h*.27,yaw,choice(greens));
-      for(let j=0;j<3;j++){
-        const a=yaw+j*Math.PI*2/3;
-        put(broadleaf,x+Math.cos(a)*h*.18,base+h*(.60+random()*.13),z+Math.sin(a)*h*.17,h*.21,h*.22,h*.21,a,choice(greens));
-      }
-    } else if (type === 2) {
-      put(birches,x,base+h*.43,z,h*.037,h*.86,h*.037,yaw,'#c9c3aa');
-      for(let j=0;j<3;j++) put(broadleaf,x+Math.cos(yaw+j*2)*h*.075,base+h*(.62+j*.13),z+Math.sin(yaw+j*2)*h*.075,h*.15,h*.19,h*.15,yaw+j,choice(['#8caa5d','#71984b','#a1b56c']));
-      // Dark rings break up the pale procedural birch bark.
-      for(let j=1;j<=4;j++) put(trunks,x,base+h*j*.115,z,h*.039,h*.022,h*.039,yaw,'#4e4b40');
-    } else {
-      put(trunks,x,base+h*.27,z,h*.036,h*.54,h*.036,yaw,'#66533c');
-      put(poplars,x,base+h*.69,z,h*.14,h*.43,h*.14,yaw,choice(['#587e45','#77954e','#819f52']));
-    }
+    const species=treeSpecies[type], dimensions=treeDimensions[species];
+    const h=dimensions.min+random()*(dimensions.max-dimensions.min),yaw=random()*Math.PI*2;
+    const radius=h*dimensions.radius;
+    if(!clear(x,z,radius))return;
+    occupied.push({x,z,radius});
+    const base=stuntMeadowSurface(x,z)-.13;
+    put(trees[species],x,base,z,h*(.90+random()*.10),h,h*(.88+random()*.12),yaw,choice(['#f1f3df','#e3ebd5','#e7eedf','#f4f4e9','#dce5ce']));
   }
   // Alternate roadside groves and open views. Landmarks change between straights.
   for(let s=20;s<stuntLength;s+=23){
     const p=stuntPointAt(s);
     for(const side of [-1,1]){
       if(random()<.22)continue;
-      const d=(19+random()*14)*side;
+      const d=(22+random()*15)*side;
       tree(p.x+p.nx*d,p.z+p.nz*d,Math.floor(s/175+random()*2)%4);
     }
   }
@@ -127,14 +110,12 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
       put(scrub,x,stuntMeadowSurface(x,z)+radius*.25,z,radius,radius*.58,radius,random()*6.28,choice(greens));
     }
   }
-  batch('Troncos e ramos',new THREE.CylinderGeometry(.72,1,1,6),trunks,'dirt',1.4);
-  batch('Troncos de bétula',new THREE.CylinderGeometry(.72,1,1,7),birches,'concrete',1.1);
-  batch('Pinheiros da serra',displaceBrush(new THREE.ConeGeometry(1,1,8,2),.12,102),conifers,'foliage',1.7);
-  batch('Carvalhos e bétulas',displaceBrush(new THREE.IcosahedronGeometry(1,1),.29,317),broadleaf,'foliage',1.5);
-  batch('Choupos',displaceBrush(new THREE.IcosahedronGeometry(1,1),.17,408),poplars,'foliage',1.5);
+  const updateTrees=createTreeLOD(group,textures,instanced,trees);
   batch('Matos baixos',displaceBrush(new THREE.IcosahedronGeometry(1,0),.24,620),scrub,'foliage',1.2);
   batch('Blocos de granito',displaceBrush(new THREE.IcosahedronGeometry(1,1),.32,905),granite,'stone',1.6);
   batch('Lajes de xisto',displaceBrush(new THREE.DodecahedronGeometry(1,0),.26,918),slate,'stone',1.6);
   batch('Arenito erodido',displaceBrush(new THREE.IcosahedronGeometry(1,1),.38,967),sandstone,'stone',1.5);
+  const updateVegetation=addStuntVegetation(group,textures,instanced,mountains,occupied,stuntMeadowSurface);
+  return (position:THREE.Vector3,reduced:boolean)=>{updateTrees(position,reduced);updateVegetation(position,reduced);};
 }
 

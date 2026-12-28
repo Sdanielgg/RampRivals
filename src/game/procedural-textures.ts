@@ -191,13 +191,53 @@ export function normalPixels(kind: TextureKind) {
   return pixels;
 }
 
+/** Low-amplitude, seamless capillary ripples, independent of the dry road normals. */
+export const waterMapSize = 64;
+function waterHeight(u: number, v: number) {
+  const phase = noise(u, v, 3, 3, 517);
+  return .47 * Math.sin(Math.PI * 2 * (u * 4 + v * 3 + phase * .22))
+    + .30 * Math.sin(Math.PI * 2 * (u * -3 + v * 7 - phase * .18))
+    + .16 * (noise(u, v, 15, 15, 523) * 2 - 1);
+}
+export function waterMapPixels() {
+  const normal = new Uint8Array(waterMapSize * waterMapSize * 4);
+  const roughness = new Uint8Array(normal.length);
+  const step = 1 / waterMapSize;
+  for(let y=0;y<waterMapSize;y++)for(let x=0;x<waterMapSize;x++){
+    const u=(x+.5)*step,v=(y+.5)*step;
+    const nx=(waterHeight(u-step,v)-waterHeight(u+step,v))*.0038/(2*step);
+    const ny=(waterHeight(u,v-step)-waterHeight(u,v+step))*.0038/(2*step);
+    const inverse=1/Math.hypot(nx,ny,1), i=(y*waterMapSize+x)*4;
+    normal[i]=Math.round((nx*inverse*.5+.5)*255);
+    normal[i+1]=Math.round((ny*inverse*.5+.5)*255);
+    normal[i+2]=Math.round((inverse*.5+.5)*255);normal[i+3]=255;
+    const value=Math.round(255*(.65+.35*noise(u,v,8,8,529)));
+    roughness[i]=roughness[i+1]=roughness[i+2]=value;roughness[i+3]=255;
+  }
+  return {normal,roughness};
+}
+
+function createWaterMaps() {
+  const pixels=waterMapPixels();
+  function make(data: Uint8Array<ArrayBuffer>, name:string){
+    const t=new THREE.DataTexture(data,waterMapSize,waterMapSize,THREE.RGBAFormat,THREE.UnsignedByteType);
+    t.name=name;t.colorSpace=THREE.NoColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.generateMipmaps=true;t.needsUpdate=true;
+    return t;
+  }
+  return {normal:make(pixels.normal,'Procedural / water ripple normals'),roughness:make(pixels.roughness,'Procedural / water roughness')};
+}
+
+
 export function createProceduralTextures() {
   const cache = new Map<TextureKind, THREE.DataTexture>();
   const roughnessCache = new Map<TextureKind, THREE.DataTexture>();
   const normalCache = new Map<TextureKind, THREE.DataTexture>();
   let glow: THREE.DataTexture | undefined;
+  let water: ReturnType<typeof createWaterMaps> | undefined;
   let enableGlow = true;
   return {
+    getWaterMaps() { return water ??= createWaterMaps(); },
     getGlow() {
       if (!glow) {
         const size = 64;
@@ -270,6 +310,7 @@ export function createProceduralTextures() {
       roughnessCache.forEach(texture => texture.dispose()); roughnessCache.clear();
       cache.forEach(texture => texture.dispose());
       cache.clear();
+      water?.normal.dispose(); water?.roughness.dispose(); water = undefined;
       glow?.dispose(); glow = undefined;
     },
   };

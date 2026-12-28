@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { seededRandom } from './visual-theme';
+import type { ProceduralTextures } from './procedural-textures';
 import { stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } from './stunt-surfaces';
 
 export const reflectionZones = [
@@ -70,8 +71,8 @@ function stuntReflectionGeometry() {
     const p=puddleCenter(puddle), center=add(p.x,p.z,.95);
     const inner:number[]=[],outer:number[]=[];
     for(let i=0;i<puddleSides;i++){
-      const a=puddleEdge(puddle,i,.76),b=puddleEdge(puddle,i,1);
-      inner.push(add(a.x,a.z,.94));outer.push(add(b.x,b.z,0));
+      const a=puddleEdge(puddle,i,.95),b=puddleEdge(puddle,i,1);
+      inner.push(add(a.x,a.z,.98));outer.push(add(b.x,b.z,0));
     }
     for(let i=0;i<puddleSides;i++){
       const j=(i+1)%puddleSides;
@@ -91,6 +92,11 @@ const shader = {
     color: { value: null },
     tDiffuse: { value: null },
     textureMatrix: { value: null },
+    waterNormal: { value: null },
+    waterRoughness: { value: null },
+    waterOffset: { value: new THREE.Vector2() },
+    waterMode: { value: 0 },
+    ...THREE.UniformsLib.fog,
   },
   vertexShader: `
     uniform mat4 textureMatrix;
@@ -99,36 +105,66 @@ const shader = {
     varying vec3 vWorldPosition;
     varying float vStrength;
     #include <common>
-    #include <logdepthbuf_pars_vertex>
+     #include <logdepthbuf_pars_vertex>
+    #include <fog_pars_vertex>
     void main() {
       vUv = textureMatrix * vec4(position, 1.0);
       vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
       vStrength = reflectStrength;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
       #include <logdepthbuf_vertex>
+      #include <fog_vertex>
     }
   `,
   fragmentShader: `
     uniform vec3 color;
     uniform sampler2D tDiffuse;
+    uniform sampler2D waterNormal;
+    uniform sampler2D waterRoughness;
+    uniform vec2 waterOffset;
+    uniform float waterMode;
     varying vec4 vUv;
     varying vec3 vWorldPosition;
     varying float vStrength;
-    #include <logdepthbuf_pars_fragment>
+     #include <logdepthbuf_pars_fragment>
+    #include <fog_pars_fragment>
     void main() {
       #include <logdepthbuf_fragment>
       vec3 eye = normalize(cameraPosition - vWorldPosition);
       float fresnel = pow(1.0 - clamp(eye.y, 0.0, 1.0), 2.0);
       vec3 reflected = texture2DProj(tDiffuse, vUv).rgb;
       float alpha = (0.32 + 0.46 * fresnel) * vStrength;
-      gl_FragColor = vec4(mix(reflected, reflected * color, 0.18), alpha);
+      vec3 reflectionColor = mix(reflected, reflected * color, 0.18);
+      if (waterMode > 0.5) {
+        vec2 p = vWorldPosition.xz;
+        vec2 surfaceUv = p / 3.2 + vec2(0.22 * sin(p.y * 0.19 + p.x * 0.037), 0.22 * sin(p.x * 0.17 - p.y * 0.041));
+        vec2 ripple = (texture2D(waterNormal, surfaceUv + waterOffset).xy * 2.0 - 1.0) * 0.75;
+        vec3 n = normalize(vec3(ripple.x, 1.0, ripple.y));
+        // Water has an index of refraction around 1.333: F0 = 0.0204.
+        float nv = clamp(dot(eye, n), 0.0, 1.0);
+        float waterFresnel = 0.0204 + 0.9796 * pow(1.0 - nv, 5.0);
+        vec2 proj = clamp(vUv.xy / vUv.w + ripple * 0.014, vec2(0.002), vec2(0.998));
+        // The same roughness map controls a small, bounded blur of the mirror.
+        // Five taps only on water pixels keep the existing single reflection pass.
+        float microRoughness = texture2D(waterRoughness, surfaceUv).g * 0.15;
+        vec2 blur = vec2(1.0 / 384.0, 1.0 / 256.0) * (0.45 + microRoughness * 11.0);
+        reflectionColor = texture2D(tDiffuse, proj).rgb * 0.46;
+        reflectionColor += texture2D(tDiffuse, proj + vec2(blur.x, 0.0)).rgb * 0.135;
+        reflectionColor += texture2D(tDiffuse, proj - vec2(blur.x, 0.0)).rgb * 0.135;
+        reflectionColor += texture2D(tDiffuse, proj + vec2(0.0, blur.y)).rgb * 0.135;
+        reflectionColor += texture2D(tDiffuse, proj - vec2(0.0, blur.y)).rgb * 0.135;
+        alpha = (0.10 + 0.90 * waterFresnel) * vStrength;
+      }
+      gl_FragColor = vec4(reflectionColor, alpha);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      #include <fog_fragment>
     }
   `,
 };
 
-export function createPlanarReflection() {
+export function createPlanarReflection(textures?: ProceduralTextures) {
   const geometry = reflectionGeometry();
   const puddleGeometry = stuntReflectionGeometry();
   let stuntActive = false;
@@ -137,6 +173,10 @@ export function createPlanarReflection() {
     clipBias: .002, multisample: 0, shader,
   });
   const material = reflector.material as THREE.ShaderMaterial;
+  const waterMaps = textures?.getWaterMaps();
+  material.uniforms.waterNormal.value = waterMaps?.normal ?? null;
+  material.uniforms.waterRoughness.value = waterMaps?.roughness ?? null;
+  material.fog = true;
   const target = reflector.getRenderTarget();
   // r162 Reflector defaults to half-float/MSAA; RGBA8 without MSAA is safer for native Expo GL.
   target.texture.type = THREE.UnsignedByteType;
@@ -185,11 +225,17 @@ export function createPlanarReflection() {
   function updateVisibility() { reflector.visible = enabled && supported && near; }
   return {
     mesh: reflector,
-    update(position: THREE.Vector3, stunt = false) {
+    update(position: THREE.Vector3, stunt = false, dt = 1/60) {
       if(stunt!==stuntActive){
         stuntActive=stunt;reflector.geometry=stunt?puddleGeometry:geometry;
         reflector.position.y=stunt?stuntWaterLevel:.017;
+        material.uniforms.waterMode.value=stunt&&waterMaps?1:0;
         lastRender=-Infinity;
+      }
+      if(stunt && waterMaps && enabled){
+        const offset=waterMaps.normal.offset;
+        offset.set((offset.x+dt*.013)%1,(offset.y+dt*.009)%1);
+        material.uniforms.waterOffset.value.copy(offset);
       }
       near=reflectionNear(position.x,position.z,stunt);updateVisibility();
     },

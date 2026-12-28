@@ -9,7 +9,8 @@ import { markBakedReceiver } from './baked-lighting';
 import { blockLabel } from './block-label';
 import { batchModel } from './trail-models';
 import { addStuntLandscape, stuntGroundGrid, stuntMeadowHeight } from './stunt-landscape';
-import { stuntDirtAt, stuntPuddles, puddleCenter, puddleEdge, puddleSides } from './stunt-surfaces';
+import { stuntDirtAt } from './stunt-surfaces';
+import { addStuntWater } from './stunt-water';
 
 export function createStuntScene(textures: ProceduralTextures, instanced: boolean) {
   const group = new THREE.Group(); group.name = stuntCourse.name; group.visible = false;
@@ -101,33 +102,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   ribbon('Linha branca esquerda',-10,-9.76,'concrete','#f0eadb',.061,1,false,true);
   ribbon('Linha branca direita',9.76,10,'concrete','#f0eadb',.061,1,false,true);
 
-  // Wet ground and the opaque water base remain visible even in reduced graphics.
-  const wetPoints: number[] = [], wetColors: number[] = [], wetTriangles: number[] = [];
-  for(const puddle of stuntPuddles){
-    const center=puddleCenter(puddle), base=wetPoints.length/3;
-    const edgeColor=new THREE.Color(stuntDirtAt(puddle.distance)?'#93764e':'#303b42');
-    const waterColor=new THREE.Color(stuntDirtAt(puddle.distance)?'#4f5144':'#3e555a');
-    function wetVertex(x:number,z:number,y:number,color:THREE.Color){
-      wetPoints.push(x,y,z);wetColors.push(color.r,color.g,color.b);
-    }
-    wetVertex(center.x,center.z,.077,waterColor);
-    for(let i=0;i<puddleSides;i++){
-      const p=puddleEdge(puddle,i,.94);wetVertex(p.x,p.z,.077,waterColor);
-    }
-    for(let i=0;i<puddleSides;i++){
-      const p=puddleEdge(puddle,i,1.14);wetVertex(p.x,p.z,.061,edgeColor);
-    }
-    for(let i=0;i<puddleSides;i++){
-      const j=(i+1)%puddleSides,a=base+1+i,b=base+1+j,c=a+puddleSides,d=b+puddleSides;
-      wetTriangles.push(base,a,b,a,c,d,a,d,b);
-    }
-  }
-  const wetGeometry=new THREE.BufferGeometry();
-  wetGeometry.setAttribute('position',new THREE.Float32BufferAttribute(wetPoints,3));
-  wetGeometry.setAttribute('color',new THREE.Float32BufferAttribute(wetColors,3));
-  wetGeometry.setIndex(wetTriangles);wetGeometry.computeVertexNormals();
-  const wetGround=new THREE.Mesh(wetGeometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.2,metalness:.18,side:THREE.DoubleSide}));
-  wetGround.name='Poças de chuva e margens húmidas';wetGround.receiveShadow=true;markBakedReceiver(wetGround);group.add(wetGround);
+  addStuntWater(group,textures);
 
   const barriers: StaticInstance[] = stuntRails.map((r,i)=>({position:[r.x,stuntHeightAt(r.x,r.z)+.4,r.z],scale:[.4,.8,r.length],yaw:r.yaw,color:Math.floor(i/6)%2?RallyLook.ivory:RallyLook.rust}));
   function repeated(name:string,geometry:THREE.BufferGeometry,items:StaticInstance[],kind:'concrete'|'foliage'|'dirt'){
@@ -160,7 +135,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
     [610,-65,56,29],[702,83,56,36]];
   mountainCenters.forEach(([x,z,r,h],i)=>{if(clearOfStuntRoute(x,z,r+17))addDisplacedMountain(mountains,x,z,r,h,131+i*29);});
   const mountainsMesh=mountains.mesh('Serra dos Cumes');mountainsMesh.castShadow=true;mountainsMesh.receiveShadow=true;textureMesh(mountainsMesh,textures,'stone',12);group.add(mountainsMesh);
-  addStuntLandscape(group,textures,instanced,mountainCenters);
+  const updateLandscape=addStuntLandscape(group,textures,instanced,mountainCenters);
   // A branded gantry on flat ground; checkpoint side lights leave the jumps unobstructed.
   const finish=stuntPointAt(18);
   const gantry=new THREE.Group();gantry.position.set(finish.x,0,finish.z);gantry.rotation.y=Math.atan2(-finish.dx,-finish.dz);group.add(gantry);
@@ -178,7 +153,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   });
   const halos=[-1,1].map(()=>{const halo=glowSprite(textures,RallyLook.amber,1.6,1.6,.55);setGlowActive(halo,false,textures);group.add(halo);return halo;});
   let previous=-1;
-  return {group,update(passed:number){
+  return {group,updateLandscape,update(passed:number){
     if(previous===passed)return;previous=passed;
     const current=passed%stuntGates.length,finished=passed>=stuntCourse.laps*stuntGates.length;
     gateMaterials.forEach((material,index)=>{material.color.set(!finished&&index===current?RallyLook.amber:'#647071');material.emissive.set(!finished&&index===current?RallyLook.amber:'#000');material.emissiveIntensity=!finished&&index===current?1.7:0;});

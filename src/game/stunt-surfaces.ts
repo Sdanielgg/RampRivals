@@ -1,4 +1,4 @@
-import { stuntHeightAt, stuntLength, stuntPointAt } from './stunt-course';
+import { stuntHeightAt, stuntLength, stuntPointAt, stuntRoadSamples } from './stunt-course';
 
 // Surface changes are deliberate sections, not a random patchwork of individual triangles.
 // The shared collision surface stays unchanged, including the six take-off profiles.
@@ -29,8 +29,8 @@ const candidates: Puddle[] = [
   { distance: 1494, lateral: -2.6, width: 3, length: 4.8, seed: 11 },
 ];
 
-export const puddleSides = 32;
-export const stuntWaterLevel = .091;
+export const puddleSides = 48;
+export const stuntWaterLevel = .071;
 export function puddleCenter(puddle: Puddle) {
   const p = stuntPointAt(puddle.distance);
   return { x: p.x + p.nx * puddle.lateral, z: p.z + p.nz * puddle.lateral };
@@ -40,9 +40,9 @@ export function puddleCenter(puddle: Puddle) {
 export function puddleEdge(puddle: Puddle, index: number, scale = 1) {
   const p = stuntPointAt(puddle.distance), center = puddleCenter(puddle);
   const a = index * Math.PI * 2 / puddleSides;
-  const r = 1 + .13 * Math.sin(a * 3 + puddle.seed) + .08 * Math.cos(a * 5 - puddle.seed * .8);
-  const u = Math.cos(a) * puddle.width * r * scale;
-  const v = Math.sin(a) * puddle.length * r * scale;
+  const r = 1 + .14 * Math.sin(a * 3 + puddle.seed) + .09 * Math.cos(a * 5 - puddle.seed * .8) + .045 * Math.sin(a * 9 + puddle.seed * 2);
+  const u = Math.cos(a) * puddle.width * .82 * r * scale;
+  const v = Math.sin(a) * puddle.length * .88 * r * scale;
   return { x: center.x + p.nx * u + p.dx * v, z: center.z + p.nz * u + p.dz * v };
 }
 
@@ -54,3 +54,39 @@ export const stuntPuddles = candidates.filter(puddle => {
       .every(point => stuntHeightAt(point.x, point.z) < .001);
 });
 
+export type StuntSurface = 'asphalt' | 'dirt' | 'water' | 'meadow';
+const waterPolygons=stuntPuddles.map(puddle=>{
+  const vertices=Array.from({length:puddleSides},(_,i)=>puddleEdge(puddle,i));
+  return {vertices,minX:Math.min(...vertices.map(p=>p.x)),maxX:Math.max(...vertices.map(p=>p.x)),
+    minZ:Math.min(...vertices.map(p=>p.z)),maxZ:Math.max(...vertices.map(p=>p.z))};
+});
+
+/** Hit-test the exact outline rendered by the water geometry, not an approximate circle. */
+export function stuntPuddleContains(x:number,z:number){
+  for(const polygon of waterPolygons){
+    if(x<polygon.minX||x>polygon.maxX||z<polygon.minZ||z>polygon.maxZ)continue;
+    const points=polygon.vertices;let inside=false;
+    for(let i=0,j=points.length-1;i<points.length;j=i++){
+      const a=points[i],b=points[j];
+      if((a.z>z)!==(b.z>z)&&x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)inside=!inside;
+    }
+    if(inside)return true;
+  }
+  return false;
+}
+
+/** Project onto the same road ribbon centre line used by the asphalt/dirt materials. */
+export function stuntSurfaceAt(x:number,z:number):StuntSurface{
+  if(stuntPuddleContains(x,z))return 'water';
+  let best=Infinity,distance=0;
+  const count=stuntRoadSamples.length,step=stuntLength/count;
+  for(let i=0;i<count;i++){
+    const a=stuntRoadSamples[i],b=stuntRoadSamples[(i+1)%count];
+    const dx=b.x-a.x,dz=b.z-a.z;
+    const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)));
+    const sq=(x-a.x-dx*t)**2+(z-a.z-dz*t)**2;
+    if(sq<best){best=sq;distance=(i+t)*step;}
+  }
+  if(best>14.1**2)return 'meadow';
+  return best>10**2||stuntDirtAt(distance)?'dirt':'asphalt';
+}

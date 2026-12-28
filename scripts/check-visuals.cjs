@@ -297,7 +297,8 @@ const sourceMesh = new THREE.Mesh(new THREE.BoxGeometry(),brakeLamp);
 const opaqueMesh = new THREE.Mesh(new THREE.BoxGeometry(),brightPaint);
 const mirror = new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
 const halo = new THREE.Sprite(new THREE.SpriteMaterial());
-bloomScene.add(sourceMesh,opaqueMesh,mirror,halo);
+const surfacePoint=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial());surfacePoint.userData.isSurfaceParticle=true;
+bloomScene.add(sourceMesh,opaqueMesh,mirror,halo,surfacePoint);
 const bloomCamera = new THREE.PerspectiveCamera();
 let renders = [], bound = null, disposedTargets = 0, currentColor = new THREE.Color('#aabbcc'), currentAlpha = 1;
 let framebufferComplete = true, rejectDepth = false;
@@ -312,7 +313,7 @@ const fakeRenderer = {
   render(scene){
     renders.push({scene,target:bound,clear:this.autoClear,noise:scene.children[0]?.material?.uniforms?.noiseMap?.value,wind:scene.children[0]?.material?.uniforms?.wind?.value,shader:scene.children[0]?.material?.fragmentShader,depthTexel:scene.children[0]?.material?.uniforms?.depthTexel?.value?.clone(),blend:scene.children[0]?.material?.blending,blendSrc:scene.children[0]?.material?.blendSrc,blendDst:scene.children[0]?.material?.blendDst,hasDepth:scene.children[0]?.material?.uniforms?.hasDepth?.value,sceneDepth:scene.children[0]?.material?.uniforms?.sceneDepth?.value});
     if(scene===bloomScene&&bound){
-      assert(!mirror.visible&&!halo.visible,'Reflection and existing sprites do not leak into the bloom mask');
+      assert(!mirror.visible&&!halo.visible&&!surfacePoint.visible,'Reflection, particles and existing sprites do not leak into the bloom mask');
       assert.equal(opaqueMesh.material.color.getHex(),0);
       assert(opaqueMesh.material.depthWrite);
       assert(sourceMesh.material.color.r>0);
@@ -321,7 +322,7 @@ const fakeRenderer = {
     }
     if(scene===bloomScene&&!bound) {
       assert.equal(sourceMesh.material,brakeLamp);assert.equal(opaqueMesh.material,brightPaint);
-      assert(mirror.visible&&halo.visible);assert.equal(scene.fog,originalFog);
+      assert(mirror.visible&&halo.visible&&surfacePoint.visible);assert.equal(scene.fog,originalFog);
     }
   },
 };
@@ -571,7 +572,7 @@ for(const puddle of stuntPuddles){
 for(const p of stuntSamples.filter((_,i)=>i%20===0)) assert.equal(stuntMeadowHeight(p.x,p.z),-.025);
 const sceneryTextures=createProceduralTextures();
 for(const instancing of [true,false]){
-  const world=createStuntScene(sceneryTextures,instancing).group;
+  const stuntScene=createStuntScene(sceneryTextures,instancing), world=stuntScene.group;
   const road=world.getObjectByName('Pista dos Cumes');
   assert.equal(road.material.length,2);
   assert.equal(road.material[0].map,sceneryTextures.get('asphalt'));
@@ -589,27 +590,115 @@ for(const instancing of [true,false]){
   const ground=world.getObjectByName('Terreno base dos Cumes').geometry.attributes.position;
   assert.equal(ground.count,(stuntGroundGrid.divisions+1)**2);
   assert([...Array(ground.count).keys()].some(i=>ground.getY(i)>.7));
-  for(const name of ['Pinheiros da serra','Carvalhos e bétulas','Choupos','Troncos de bétula','Blocos de granito','Lajes de xisto','Arenito erodido','Matos baixos']){
+  for(const name of ['Pinheiros da serra','Carvalhos','Bétulas','Choupos','Troncos de bétula','Blocos de granito','Lajes de xisto','Arenito erodido','Matos baixos']){
     const mesh=world.getObjectByName(name);
     assert(mesh,'Missing scenery: '+name);
     assert.equal(mesh.isInstancedMesh===true,instancing);
     assert(mesh.geometry.attributes.position.count>0);
   }
+  const vegetation=world.getObjectByName('Vegetação rasteira procedural');
+  assert.equal(vegetation.children.length,7,'Seven different types of procedural vegetation');
+  const grass=world.getObjectByName('Relva baixa dos prados');
+  assert(grass.userData.plantCount>2000,'Roadside grass is dense rather than a few isolated tufts');
+  let plantTotal=0;
+  for(const mesh of vegetation.children){
+    assert(mesh.userData.plantCount>55,'Every species actually occurs repeatedly in the world');
+    plantTotal+=mesh.userData.plantCount;
+    assert(mesh.geometry.attributes.position.count>25&&mesh.material.normalMap&&mesh.material.roughnessMap);
+    if(instancing){
+      assert(mesh.isInstancedMesh);
+      const matrix=new THREE.Matrix4(),point=new THREE.Vector3();
+      for(let i=0;i<mesh.count;i+=Math.max(1,Math.floor(mesh.count/30))){
+        mesh.getMatrixAt(i,matrix);point.setFromMatrixPosition(matrix);
+        assert(clearOfStuntRoute(point.x,point.z,16),'Vegetation does not occupy road or ramp shoulders');
+      }
+    }
+  }
+  assert(plantTotal>4000);
+  if(instancing){
+    const near=world.getObjectByName('Pinheiros da serra'),far=world.getObjectByName('Pinheiros da serra (distância)');
+    assert(near.geometry.index.count>far.geometry.index.count*3,'High detail foliage is genuine tessellated geometry');
+    assert(!near.material.flatShading&&near.material.vertexColors,'Tree curvature is smooth and colour variation is retained');
+    assert(!near.castShadow&&far.castShadow&&far.count===far.userData.treeCount,'Only economical proxy trees cast the static baked shadows');
+    let total=0;
+    for(const name of ['Pinheiros da serra','Carvalhos','Bétulas','Choupos']){
+      const a=world.getObjectByName(name),b=world.getObjectByName(name+' (distância)');
+      assert(a.geometry.index.count/3>1800&&a.geometry.index.count>b.geometry.index.count*3);
+      total+=b.count;const m=new THREE.Matrix4();b.getMatrixAt(0,m);assert(new THREE.Vector3().setFromMatrixScale(m).y>=9.5);
+    }
+    assert(total>=150);
+    const m=new THREE.Matrix4();far.getMatrixAt(0,m);
+    const cameraPos=new THREE.Vector3().setFromMatrixPosition(m);
+    stuntScene.updateLandscape(cameraPos,false);assert(near.count>0&&near.visible);
+    assert(near.count+far.count<=far.userData.treeCount,'A tree is not rendered twice');
+    stuntScene.updateLandscape(new THREE.Vector3(-500,2,-500),true);assert.equal(near.count,0);assert.equal(far.count,0);
+  }
+  if(instancing){
+    const cameraPos=new THREE.Vector3(450,4,125);
+    stuntScene.updateLandscape(cameraPos,false);
+    const normal=vegetation.children.reduce((sum,m)=>sum+m.count,0);
+    assert(normal>120&&normal<plantTotal*.30,'Only nearby vegetation is active, not the entire map');
+    stuntScene.updateLandscape(cameraPos,true);
+    const reduced=vegetation.children.reduce((sum,m)=>sum+m.count,0);
+    assert(reduced<normal*.8&&reduced>0,'Reduced graphics also retains nearby vegetation');
+    stuntScene.updateLandscape(new THREE.Vector3(-500,2,-500),false);
+    assert.equal(vegetation.children.reduce((sum,m)=>sum+m.count,0),0);
+    console.log('Vegetation: '+plantTotal+' procedural plant clumps; '+normal+' near the initial camera, '+reduced+' reduced.');
+  }
+
   const water=world.getObjectByName('Poças de chuva e margens húmidas');
+  const shore=world.getObjectByName('Margens de terra e asfalto encharcadas');
+  assert.equal(water.geometry.groups.length,2,'Shallow water is batched by underlying pavement');
+  assert.equal(shore.geometry.groups.length,2);
+  assert.equal(shore.geometry.attributes.color.itemSize,4,'Wet margins fade with vertex alpha');
+  assert(shore.geometry.attributes.color.array.some((v,i)=>i%4===3&&v===0));
+  for(const [i,material] of water.material.entries()){
+    assert(material.isMeshPhysicalMaterial&&material.metalness===0&&Math.abs(material.ior-1.333)<.001);
+    assert.equal(material.map,sceneryTextures.get(i===0?'asphalt':'dirt'));
+    assert.equal(material.normalMap,sceneryTextures.getWaterMaps().normal);
+    assert.equal(material.roughnessMap,sceneryTextures.getWaterMaps().roughness);
+    assert(water.userData.bakedReceiver&&water.receiveShadow&&material.fog);
+  }
+  for(const [i,material] of shore.material.entries()){
+    assert.equal(material.map,sceneryTextures.get(i===0?'asphalt':'dirt'));
+    assert(material.transparent&&!material.depthWrite&&material.normalMap&&material.roughnessMap);
+  }
   assert.equal(water.geometry.attributes.position.count,stuntPuddles.length*(puddleSides*2+1));
   assert(water.geometry.attributes.normal.getY(0)>.9);
   world.traverse(o=>{if(o.isMesh){o.geometry.dispose();(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());if(o.isInstancedMesh)o.dispose();}});
 }
-const puddleMirror = createPlanarReflection();
+const maps=sceneryTextures.getWaterMaps();
+const { waterMapPixels, waterMapSize }=load('procedural-textures');
+const generated=waterMapPixels();
+assert.equal(maps.normal.colorSpace,THREE.NoColorSpace);
+assert.equal(maps.roughness.colorSpace,THREE.NoColorSpace);
+assert.equal(generated.normal.length,waterMapSize**2*4);
+assert(new Set(generated.normal.filter((_,i)=>i%4===0)).size>5,'Water normal map contains procedural ripple detail');
+assert(new Set(generated.roughness.filter((_,i)=>i%4===1)).size>20,'Water roughness has spatial variation');
+for(let i=0;i<generated.normal.length;i+=4){
+  const len=Math.hypot(generated.normal[i]/127.5-1,generated.normal[i+1]/127.5-1,generated.normal[i+2]/127.5-1);
+  assert(Math.abs(len-1)<.015);
+}
+const puddleMirror = createPlanarReflection(sceneryTextures);
 const puddlePos=puddleCenter(stuntPuddles[0]);
 puddleMirror.update(new THREE.Vector3(puddlePos.x,0,puddlePos.z),true);
 assert(puddleMirror.mesh.visible);
 assert.equal(puddleMirror.mesh.position.y,stuntWaterLevel);
+assert(puddleMirror.mesh.material.fog);
+assert.equal(puddleMirror.mesh.material.uniforms.waterMode.value,1);
+assert.equal(puddleMirror.mesh.material.uniforms.waterNormal.value,maps.normal);
+assert.equal(puddleMirror.mesh.material.uniforms.waterRoughness.value,maps.roughness);
+assert(puddleMirror.mesh.material.fragmentShader.includes('0.0204'));
+assert(puddleMirror.mesh.material.fragmentShader.includes('#include <fog_fragment>'));
+const waterOffset=maps.normal.offset.clone();
+puddleMirror.update(new THREE.Vector3(puddlePos.x,0,puddlePos.z),true,.1);
+assert(!maps.normal.offset.equals(waterOffset));
 assert(puddleMirror.mesh.geometry.getAttribute('normal').getZ(0)>.9,'Reflection triangles face the camera above the water');
 const activeGeometry=puddleMirror.mesh.geometry;
 puddleMirror.setReduced(true);assert(!puddleMirror.mesh.visible);
 puddleMirror.setReduced(false);assert(puddleMirror.mesh.visible);
 puddleMirror.update(new THREE.Vector3(0,0,0),false);
 assert(puddleMirror.mesh.visible&&puddleMirror.mesh.geometry!==activeGeometry);
+assert.equal(puddleMirror.mesh.material.uniforms.waterMode.value,0);
 puddleMirror.dispose();sceneryTextures.dispose();
 console.log('Rota dos Cumes landscape checks passed: four dirt sections, '+stuntPuddles.length+' puddles, displaced meadow, four tree types and three rock types, both GPU and fallback batches.');

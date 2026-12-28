@@ -11,6 +11,7 @@ import { createRaceTrack } from './race-track-scene';
 import { createChallengeScene } from './challenge-scene';
 import { createChallengeRun, localCourse, type LocalCourseId } from './challenge-run';
 import { createStuntScene } from './stunt-scene';
+import { createStuntParticles } from './stunt-particles';
 import { stuntHeightAt, stuntBakeBounds } from './stunt-course';
 import { challengeHeightAt, challengeInTunnel, challengeTunnel } from './challenge-course';
 import { createPrediction } from './prediction';
@@ -55,7 +56,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const sky = createSky(atmosphere, hdri?.image ?? null); scene.add(sky);
   const textures = createProceduralTextures();
   const gpuInstancing = supportsGPUInstancing(renderer);
-  const reflections = createPlanarReflection(); scene.add(reflections.mesh);
+  const reflections = createPlanarReflection(textures); scene.add(reflections.mesh);
+  const surfaceParticles = createStuntParticles(); scene.add(surfaceParticles.points);
+  const sprayRight = new THREE.Vector3();
   const bloom = createBloom(renderer, reflections.mesh, atmosphere);
   bloom.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   const motionBlur = createMotionBlur(renderer);
@@ -69,6 +72,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   // Exponential-squared haze adds depth without obscuring the road near the car.
   const fog = new THREE.FogExp2(RallyLook.sky, graphicQuality.normalFogDensity); scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(54, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
+  surfaceParticles.setViewport(gl.drawingBufferHeight,camera.fov);
   scene.add(new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8));
   const sun = new THREE.DirectionalLight('#fff0cb', 3.2);
   sun.position.set(...daylightOffset); sun.castShadow = true;
@@ -194,6 +198,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     const objects = [model.body, ...model.wheels]; scene.remove(...objects); disposeObjects(objects);
   }
   function releaseChallenge() {
+    surfaceParticles.clear();
     if (!challengeScene) return;
     scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;
     landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = true;
@@ -293,10 +298,15 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       wheel.position.copy(transform.position); wheel.quaternion.copy(transform.quaternion);
     });
     }
+    if (challengeScene && level.courseId === 'stunt' && !onlineSession) {
+      sprayRight.set(1,0,0).applyQuaternion(jeep.body.quaternion);
+      surfaceParticles.update(dt,physics.vehicle.wheelInfos,physics.chassis.velocity,sprayRight,level.phase === 'running');
+    }
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
       renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
       bloom.resize(width, height); motionBlur.resize(width, height);
+      surfaceParticles.setViewport(height,camera.fov);
     }
     const portrait = width < height;
     const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challenge.status().courseId === 'challenge' && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
@@ -334,8 +344,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
+      if (challengeScene && 'updateLandscape' in challengeScene) challengeScene.updateLandscape(camera.position,reducedGraphics);
       atmosphere.advance(dt);
-      reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt'); bloom.render(scene, camera,
+      reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt); bloom.render(scene, camera,
         challengeScene ? (challenge.status().courseId === 'stunt' ? stuntLighting?.occlusion : challengeLighting?.occlusion) ?? baseLighting.occlusion : baseLighting.occlusion);
       motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
       gl.endFrameEXP();
@@ -355,6 +366,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
       reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
+      surfaceParticles.setReduced(reduced);
       decoration.visible = !reduced && !(challengeScene && challenge.status().courseId === 'stunt');
       sky.material.uniforms.cloudAmount.value = reduced ? 0 : 1;
       scene.environment = reduced ? null : hdri?.environment ?? null;
@@ -422,7 +434,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (recovery) physics.reset(recovery);
       else if (challenge.status().phase !== 'idle') return;
       else physics.reset();
-      snapCamera = true;
+      surfaceParticles.clear();snapCamera = true;
     },
     localBestTimes(courseId: LocalCourseId) { return {...sessionBestTimes[courseId]}; },
     startChallenge(id: VehicleId = visualVehicle, courseId: LocalCourseId = 'challenge') {
@@ -464,6 +476,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (disposed) return; disposed = true;
       prediction.dispose();
       motionBlur.dispose(); bloom.dispose(); scene.remove(reflections.mesh); reflections.dispose();
+      scene.remove(surfaceParticles.points);surfaceParticles.dispose();
       disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;

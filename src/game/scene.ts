@@ -30,6 +30,7 @@ import { createProceduralTextures, textureMesh } from './procedural-textures';
 import { applyBakedLighting, collectStaticCasters, createBakedLighting, markBakedReceiver, type BakedLighting } from './baked-lighting';
 import { createPlanarReflection } from './planar-reflection';
 import { supportsGPUInstancing } from './gpu-instancing';
+import { sectorizeScenery, sectorSize, stuntSectorSize } from './spatial-culling';
 import { createBloom } from './bloom';
 import { createMotionBlur } from './motion-blur';
 
@@ -87,7 +88,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   pad.rotation.x = -Math.PI / 2; pad.position.y = 0.008; pad.receiveShadow = true; scene.add(pad);
   const grid = new THREE.GridHelper(42, 14, '#b1ad92', '#b1ad92');
   const decoration = new THREE.Group(); scene.add(decoration);
-  const landscape = createLandscape(worldBoundary + 10, textures, gpuInstancing);
+  const generatedLandscape = createLandscape(worldBoundary + 10, textures, gpuInstancing);
+  const groundRoot=new THREE.Group();groundRoot.add(generatedLandscape.ground);markBakedReceiver(generatedLandscape.ground);
+  const landscape={ground:groundRoot,scenery:generatedLandscape.scenery};
+  sectorizeScenery(landscape.ground,()=>sectorSize.ground);
+  sectorizeScenery(landscape.scenery,()=>sectorSize.landscape);
+  sectorizeScenery(raceTrack,()=>sectorSize.track);
+  let refreshChallengeSectors:(()=>void)|null=null;
   scene.add(landscape.ground, landscape.scenery);
   grid.position.y = 0.014;
   (grid.material as THREE.Material).transparent = true;
@@ -132,7 +139,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const baseLighting = createBakedLighting(baseCasters, 'serra');
   let challengeLighting: BakedLighting | null = null; let stuntLighting: BakedLighting | null = null;
   const staticReceivers = [landscape.ground, pad, terrainMesh, raceTrack];
-  [landscape.ground, pad, terrainMesh].forEach(markBakedReceiver);
+  [pad, terrainMesh].forEach(markBakedReceiver);
   staticReceivers.forEach(root => applyBakedLighting(root, baseLighting));
   // Baked props no longer submit real-time shadows; cars and physical terrain still do.
   baseCasters.forEach(mesh => { mesh.castShadow = false; });
@@ -214,7 +221,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   function releaseChallenge() {
     surfaceParticles.clear();
     if (!challengeScene) return;
-    scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;
+    scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;refreshChallengeSectors=null;
     applyCourseWeather(false);
     landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = true;
     decoration.visible = !reducedGraphics;
@@ -360,6 +367,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
       if (challengeScene && 'updateLandscape' in challengeScene) challengeScene.updateLandscape(camera.position,reducedGraphics);
+      refreshChallengeSectors?.();
       atmosphere.advance(dt);
       reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt); bloom.render(scene, camera,
         challengeScene ? (challenge.status().courseId === 'stunt' ? stuntLighting?.occlusion : challengeLighting?.occlusion) ?? baseLighting.occlusion : baseLighting.occlusion);
@@ -457,6 +465,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       physics.reset(localCourse(courseId).spawn); frameInfo.challenge = challenge.start(id);
       challengeScene = courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures);
       scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
+      if(courseId==='stunt')refreshChallengeSectors=sectorizeScenery(challengeScene.group,stuntSectorSize).refresh;
       applyCourseWeather(courseId==='stunt');
       const courseCasters = collectStaticCasters(challengeScene.group);
       const lighting = courseId === 'stunt'
@@ -490,7 +499,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       prediction.dispose();
       motionBlur.dispose(); bloom.dispose(); scene.remove(reflections.mesh); reflections.dispose();
       scene.remove(surfaceParticles.points);surfaceParticles.dispose();
-      disposeObjects([scene], circuitMarkers?.materials);
+      refreshChallengeSectors=null;disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
       baseLighting.dispose(); challengeLighting?.dispose(); stuntLighting?.dispose();

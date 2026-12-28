@@ -381,6 +381,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   }, [updateSound, updateHorn, silenceSound, feedback, course]);
 
   const competitionDriving = online.tournament?.phase === 'race' || online.tournament?.phase === 'countdown';
+  const recoveryCost = online.tournament?.phase === 'race' ? 5 : challengeStatus.phase === 'running' ? challengeStatus.recoveryPenalty : 0;
   const vehicleSelectionDisabled = !ready || challengeStatus.phase !== 'idle' || !!online.tournament?.started;
   return <View style={styles.container} onTouchStart={unlockSound} onPointerDown={unlockSound}>
     <GLView style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} msaaSamples={4} />
@@ -426,7 +427,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
             : <Pressable accessibilityRole="button" onPress={leaveChallenge} style={styles.action}><Text style={styles.actionText}>Sair do nível</Text></Pressable>)}
 
           <Pressable accessibilityRole="button" accessibilityLabel={`Mudar câmara. Atual: ${camera + 1} de 3`} onPress={toggleCamera} style={[styles.action, compact && styles.compactAction]}><Text style={styles.actionText}>{compact ? `C${camera + 1}` : ['Traseira', 'Próxima', 'Livre'][camera]}</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={challengeStatus.phase === 'running' || online.tournament?.phase === 'race' ? 'Voltar ao último checkpoint com penalização de cinco segundos' : 'Repor carro'} disabled={!ready} onPress={reset} style={[styles.action, compact && styles.compactAction]}><Text style={styles.actionText}>{compact ? online.tournament?.phase === 'race' || challengeStatus.phase === 'running' ? '↺ +5 s' : '↺ Repor' : online.tournament?.phase === 'race' || challengeStatus.phase === 'running' ? '↺ Recuperar +5 s' : '↺ Recuperar'}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={recoveryCost ? `Voltar ao último checkpoint com penalização de ${recoveryCost} segundos` : 'Repor carro'} disabled={!ready} onPress={reset} style={[styles.action, compact && styles.compactAction]}><Text style={styles.actionText}>{compact ? recoveryCost ? `↺ +${recoveryCost} s` : '↺ Repor' : recoveryCost ? `↺ Recuperar +${recoveryCost} s` : '↺ Recuperar'}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Abrir menu, instruções e definições" accessibilityState={{ expanded: toolsOpen }} onPress={openTools} style={[styles.action, compact && styles.compactAction, styles.menuToggle]}><Text style={styles.actionText}>☰ Menu</Text></Pressable>
         </View>
       </View>

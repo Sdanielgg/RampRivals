@@ -8,7 +8,7 @@ export type ChallengeStatus = {
   courseId: LocalCourseId; courseName: string; lap: number; laps: number;
   phase: 'idle' | 'countdown' | 'running' | 'finished';
   elapsed: number; countdown: number; passed: number; total: number;
-  next: string; distance: number; recoveries: number; best: number | null;
+  next: string; distance: number; recoveries: number; recoveryPenalty: number; best: number | null;
   vehicleId: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
 };
 export function formatRaceTime(seconds: number) {
@@ -35,7 +35,7 @@ export function createChallengeRun(bestByVehicle: Partial<Record<VehicleId, numb
     return { courseId, courseName: course.name, lap: Math.min(course.laps, Math.floor(passed / course.gates.length) + 1), laps: course.laps,
       phase, elapsed, countdown, passed, total,
       next: gate?.name ?? 'Nível concluído', distance: gate ? Math.hypot(gate.x - position.x, gate.z - position.z) : 0,
-      recoveries, best: bestByVehicle[vehicleId] ?? null, vehicleId, bestByVehicle: { ...bestByVehicle } };
+      recoveries, recoveryPenalty: course.recoveryPenalty, best: bestByVehicle[vehicleId] ?? null, vehicleId, bestByVehicle: { ...bestByVehicle } };
   }
   return {
     status,

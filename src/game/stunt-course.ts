@@ -1,6 +1,6 @@
 // Renderer-independent 3-lap map. The same layout can later be used by the online server.
 export type StuntPoint = { x: number; z: number; dx: number; dz: number; nx: number; nz: number };
-export const stuntCourse = { id: 'stunt', name: 'Rota dos Cumes', width: 20, laps: 3, countdown: 3, recoveryPenalty: 5 } as const;
+export const stuntCourse = { id: 'stunt', name: 'Rota dos Cumes', width: 20, laps: 3, countdown: 3, recoveryPenalty: 15 } as const;
 const west = 450, east = 850, north = -220, south = 220, radius = 70;
 const straightNS = south - north - 2 * radius;
 const straightEW = east - west - 2 * radius;
@@ -116,11 +116,12 @@ export function stuntSpawnFor(slot = 0) {
 }
 export const stuntSpawn = stuntSpawnFor(0);
 const checkpoints: [number, string][] = [
-  [45,'Reta do pinhal'], [154,'Aterragem 1'], [275,'Aterragem 2'], [starts[1]+quarter/2,'Curva norte'],
-  [starts[2]+48,'Monte norte'], [starts[2]+170,'Aterragem 3'], [starts[2]+245,'Travagem'],
-  [starts[3]+quarter/2,'Curva nascente'], [starts[4]+30,'Reta da pedreira'], [starts[4]+155,'Aterragem 4'],
-  [starts[4]+275,'Aterragem 5'], [starts[5]+quarter/2,'Curva sul'], [starts[6]+48,'Reta da crista'],
-  [starts[6]+165,'Aterragem 6'], [starts[6]+245,'Monte da meta'], [starts[7]+quarter/2,'Última curva'],
+  // One checkpoint per straight and bend, plus the finish line. Long jumps
+  // no longer have an automatic recovery point between them.
+  [275,'Fim da reta do pinhal'], [starts[1]+quarter/2,'Curva norte'],
+  [starts[2]+170,'Reta norte'], [starts[3]+quarter/2,'Curva nascente'],
+  [starts[4]+275,'Fim da reta da pedreira'], [starts[5]+quarter/2,'Curva sul'],
+  [starts[6]+165,'Reta da crista'], [starts[7]+quarter/2,'Última curva'],
   [stuntLength+finish,'Meta'],
 ];
 export const stuntGates = checkpoints.map(([distance, name]) => ({ ...stuntPointAt(distance), name, halfWidth: 10, distance }));

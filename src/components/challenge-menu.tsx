@@ -2,7 +2,7 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MenuUI as ui } from '@/constants/game-ui';
 import { challengeGates, challengeLength } from '@/game/challenge-course';
-import { formatRaceTime, type LocalCourseId } from '@/game/challenge-run';
+import { formatRaceTime, localCourse, type LocalCourseId } from '@/game/challenge-run';
 import { stuntCourse, stuntLength, stuntGates } from '@/game/stunt-course';
 import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
 import { vehiclePreviews } from './menu-garage';
@@ -29,7 +29,7 @@ export default function ChallengeMenu({ visible, courseId = 'challenge', selecte
             <Text style={styles.best}>{bestByVehicle[spec.id] === undefined ? 'Ainda sem tempo nesta sessão' : `Melhor: ${formatRaceTime(bestByVehicle[spec.id]!)}`}</Text>
           </Pressable>)}
         </View>
-        <Text style={styles.description}>Repor no último checkpoint soma 5 s. Escolher outro carro inicia uma nova tentativa.</Text>
+        <Text style={styles.description}>Repor no último checkpoint soma {localCourse(courseId).recoveryPenalty} s. Escolher outro carro inicia uma nova tentativa.</Text>
       </ScrollView>
       <Pressable accessibilityRole="button" onPress={() => onStart(selected)} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>Iniciar com {vehicles[selected].name}</Text></Pressable>
     </View></SafeAreaView>

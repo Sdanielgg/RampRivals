@@ -1,30 +1,36 @@
 import * as THREE from 'three';
-import { stuntCourse, stuntFeatures, stuntGates, stuntHeightAt, stuntPointAt, stuntRails, stuntRoadSamples, stuntTerrains, stuntTileSize, clearOfStuntRoute } from './stunt-course';
-import { PaintedMesh, RallyLook, seededRandom } from './visual-theme';
-import { addDisplacedMountain } from './noise-displacement';
+import { stuntCourse, stuntLength, stuntFeatures, stuntGates, stuntHeightAt, stuntPointAt, stuntRails, stuntRoadSamples, stuntTerrains, stuntTileSize, clearOfStuntRoute } from './stunt-course';
+import { PaintedMesh, RallyLook } from './visual-theme';
+import { addDisplacedMountain, displacementNoise } from './noise-displacement';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
-import { textureMesh, type ProceduralTextures } from './procedural-textures';
+import { textureMesh, applySurfaceMaps, projectUV, type ProceduralTextures } from './procedural-textures';
 import { glowSprite, setGlowActive } from './emissive';
 import { markBakedReceiver } from './baked-lighting';
 import { blockLabel } from './block-label';
 import { batchModel } from './trail-models';
+import { addStuntLandscape, stuntGroundGrid, stuntMeadowHeight } from './stunt-landscape';
+import { stuntDirtAt, stuntPuddles, puddleCenter, puddleEdge, puddleSides } from './stunt-surfaces';
 
 export function createStuntScene(textures: ProceduralTextures, instanced: boolean) {
   const group = new THREE.Group(); group.name = stuntCourse.name; group.visible = false;
   const terrain = new THREE.Group(); terrain.name = 'Montes e rampas físicas'; group.add(terrain);
   // Dedicated ground tiles for the new world area. Tiny vertical separation keeps the
   // road above the terrain even with mobile depth buffers and low camera angles.
-  const floorGeometry = new THREE.PlaneGeometry(1120, 1120, 56, 56);
-  floorGeometry.rotateX(-Math.PI / 2); floorGeometry.translate(650, -.025, 0);
+  const { size, divisions, centerX } = stuntGroundGrid;
+  const floorGeometry = new THREE.PlaneGeometry(size, size, divisions, divisions);
+  floorGeometry.rotateX(-Math.PI / 2); floorGeometry.translate(centerX, 0, 0);
   const floorVertices = floorGeometry.getAttribute('position');
   const floorColors: number[] = [];
   const green = new THREE.Color('#738961'), ochre = new THREE.Color('#99986d');
   for(let i=0;i<floorVertices.count;i++){
     const x=floorVertices.getX(i),z=floorVertices.getZ(i);
-    const color=green.clone().lerp(ochre,.5+.25*Math.sin(x*.036+z*.014)+.25*Math.cos(z*.039));
+    const height = stuntMeadowHeight(x,z);
+    floorVertices.setY(i,height);
+    const color=green.clone().lerp(ochre,THREE.MathUtils.clamp(.43 + displacementNoise(x*.047,0,z*.047,89)*.48 + height*.08,0,1));
     floorColors.push(color.r,color.g,color.b);
   }
   floorGeometry.setAttribute('color',new THREE.Float32BufferAttribute(floorColors,3));
+  floorGeometry.computeVertexNormals(); floorGeometry.computeBoundingSphere();
   const floor=new THREE.Mesh(floorGeometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:5}));
   floor.name='Terreno base dos Cumes';floor.renderOrder=-10;floor.receiveShadow=true;markBakedReceiver(floor);textureMesh(floor,textures,'grass',5.4,'ground');group.add(floor);
   const soil = new THREE.Color('#9c8862'), moss = new THREE.Color(RallyLook.ground);
@@ -50,32 +56,78 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   const hills = new THREE.Mesh(rampGeometry,new THREE.MeshStandardMaterial({ vertexColors:true, roughness:1, side:THREE.DoubleSide }));
   hills.name='Terreno de salto'; hills.receiveShadow=true; markBakedReceiver(hills); textureMesh(hills,textures,'dirt',4,'ground'); terrain.add(hills);
 
-  function ribbon(name: string, low: number, high: number, surface: 'asphalt'|'dirt'|'concrete', baseColor: string, lift: number, columns: number) {
+  function ribbon(name: string, low: number, high: number, surface: 'asphalt'|'dirt'|'concrete', baseColor: string, lift: number, columns: number, mixed = false, asphaltOnly = false) {
     const verts: number[] = [], shades: number[] = [], tris: number[] = [];
-    const color = new THREE.Color(baseColor);
+    const color = new THREE.Color(baseColor), gravel = new THREE.Color('#a78b63');
+    const geometry = new THREE.BufferGeometry();
+    let runStart=0, previousMaterial=-1;
     for(let i=0;i<=stuntRoadSamples.length;i++){
       const p=stuntRoadSamples[i%stuntRoadSamples.length];
+      const distance = i * stuntLength / stuntRoadSamples.length;
+      const dirt = stuntDirtAt(distance);
+      const materialIndex = mixed && stuntDirtAt(distance + .5) ? 1 : 0;
+      if(mixed && i<stuntRoadSamples.length && materialIndex!==previousMaterial){
+        if(previousMaterial>=0)geometry.addGroup(runStart,tris.length-runStart,previousMaterial);
+        runStart=tris.length;previousMaterial=materialIndex;
+      }
       for(let j=0;j<=columns;j++){
         const lateral=low+(high-low)*j/columns;
-        const x=p.x+p.nx*lateral,z=p.z+p.nz*lateral,y=stuntHeightAt(x,z)+lift;
-        verts.push(x,y,z);
-        vertexColour.copy(color).multiplyScalar(.96+.035*Math.sin(i*.113+j*.76));
+        const x=p.x+p.nx*lateral,z=p.z+p.nz*lateral;
+        // Centimetric geometric roughness on dirt; preserved collision/launch profiles.
+        const relief=mixed&&dirt ? displacementNoise(x*.66,0,z*.66,37)*.012 : 0;
+        verts.push(x,stuntHeightAt(x,z)+lift+relief,z);
+        const wheelTrack = mixed&&dirt ? 1-.17*Math.exp(-((Math.abs(lateral)-3.4)**2)/2.8) : 1;
+        vertexColour.copy(mixed&&dirt?gravel:color).multiplyScalar(wheelTrack*(.96+.035*Math.sin(i*.113+j*.76)));
         shades.push(vertexColour.r,vertexColour.g,vertexColour.b);
-        if(i<stuntRoadSamples.length&&j<columns){const a=i*(columns+1)+j,b=a+columns+1;tris.push(a,a+1,b,a+1,b+1,b);}
+        if(i<stuntRoadSamples.length&&j<columns&&!(asphaltOnly&&stuntDirtAt(distance+.5))){const a=i*(columns+1)+j,b=a+columns+1;tris.push(a,a+1,b,a+1,b+1,b);}
       }
     }
-    const geometry=new THREE.BufferGeometry(); geometry.setIndex(tris);
+    if(mixed&&previousMaterial>=0)geometry.addGroup(runStart,tris.length-runStart,previousMaterial);
+    geometry.setIndex(tris);
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
     geometry.setAttribute('color',new THREE.Float32BufferAttribute(shades,3)); geometry.computeVertexNormals();
-    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96,side:THREE.DoubleSide}));
-    mesh.name=name; mesh.receiveShadow=true; markBakedReceiver(mesh); textureMesh(mesh,textures,surface,surface==='asphalt'?3.2:2.4,'ground'); group.add(mesh);
+    const material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96,side:THREE.DoubleSide});
+    const dirtMaterial = mixed ? material.clone() : null;
+    const mesh=new THREE.Mesh(geometry,dirtMaterial?[material,dirtMaterial]:material);
+    mesh.name=name; mesh.receiveShadow=true; markBakedReceiver(mesh);
+    if(dirtMaterial){projectUV(geometry,3.2,'ground');applySurfaceMaps(material,textures,'asphalt');applySurfaceMaps(dirtMaterial,textures,'dirt');}
+    else textureMesh(mesh,textures,surface,surface==='asphalt'?3.2:2.4,'ground');
+    group.add(mesh);
     return mesh;
   }
   ribbon('Berma exterior esquerda',-14,-10,'dirt','#b49a72',.029,4);
   ribbon('Berma exterior direita',10,14,'dirt','#b49a72',.029,4);
-  ribbon('Pista dos Cumes',-10,10,'asphalt',RallyLook.asphalt,.045,10);
-  ribbon('Linha branca esquerda',-10,-9.76,'concrete','#f0eadb',.061,1);
-  ribbon('Linha branca direita',9.76,10,'concrete','#f0eadb',.061,1);
+  ribbon('Pista dos Cumes',-10,10,'asphalt',RallyLook.asphalt,.045,20,true);
+  ribbon('Linha branca esquerda',-10,-9.76,'concrete','#f0eadb',.061,1,false,true);
+  ribbon('Linha branca direita',9.76,10,'concrete','#f0eadb',.061,1,false,true);
+
+  // Wet ground and the opaque water base remain visible even in reduced graphics.
+  const wetPoints: number[] = [], wetColors: number[] = [], wetTriangles: number[] = [];
+  for(const puddle of stuntPuddles){
+    const center=puddleCenter(puddle), base=wetPoints.length/3;
+    const edgeColor=new THREE.Color(stuntDirtAt(puddle.distance)?'#93764e':'#303b42');
+    const waterColor=new THREE.Color(stuntDirtAt(puddle.distance)?'#4f5144':'#3e555a');
+    function wetVertex(x:number,z:number,y:number,color:THREE.Color){
+      wetPoints.push(x,y,z);wetColors.push(color.r,color.g,color.b);
+    }
+    wetVertex(center.x,center.z,.077,waterColor);
+    for(let i=0;i<puddleSides;i++){
+      const p=puddleEdge(puddle,i,.94);wetVertex(p.x,p.z,.077,waterColor);
+    }
+    for(let i=0;i<puddleSides;i++){
+      const p=puddleEdge(puddle,i,1.14);wetVertex(p.x,p.z,.061,edgeColor);
+    }
+    for(let i=0;i<puddleSides;i++){
+      const j=(i+1)%puddleSides,a=base+1+i,b=base+1+j,c=a+puddleSides,d=b+puddleSides;
+      wetTriangles.push(base,a,b,a,c,d,a,d,b);
+    }
+  }
+  const wetGeometry=new THREE.BufferGeometry();
+  wetGeometry.setAttribute('position',new THREE.Float32BufferAttribute(wetPoints,3));
+  wetGeometry.setAttribute('color',new THREE.Float32BufferAttribute(wetColors,3));
+  wetGeometry.setIndex(wetTriangles);wetGeometry.computeVertexNormals();
+  const wetGround=new THREE.Mesh(wetGeometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.2,metalness:.18,side:THREE.DoubleSide}));
+  wetGround.name='Poças de chuva e margens húmidas';wetGround.receiveShadow=true;markBakedReceiver(wetGround);group.add(wetGround);
 
   const barriers: StaticInstance[] = stuntRails.map((r,i)=>({position:[r.x,stuntHeightAt(r.x,r.z)+.4,r.z],scale:[.4,.8,r.length],yaw:r.yaw,color:Math.floor(i/6)%2?RallyLook.ivory:RallyLook.rust}));
   function repeated(name:string,geometry:THREE.BufferGeometry,items:StaticInstance[],kind:'concrete'|'foliage'|'dirt'){
@@ -108,17 +160,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
     [610,-65,56,29],[702,83,56,36]];
   mountainCenters.forEach(([x,z,r,h],i)=>{if(clearOfStuntRoute(x,z,r+17))addDisplacedMountain(mountains,x,z,r,h,131+i*29);});
   const mountainsMesh=mountains.mesh('Serra dos Cumes');mountainsMesh.castShadow=true;mountainsMesh.receiveShadow=true;textureMesh(mountainsMesh,textures,'stone',12);group.add(mountainsMesh);
-  const random=seededRandom(9402), trunks:StaticInstance[]=[], crowns:StaticInstance[]=[];
-  for(let i=0;i<1000&&trunks.length<185;i++){
-    const x=385+random()*530,z=-282+random()*564;
-    if(!clearOfStuntRoute(x,z,24)||mountainCenters.some(m=>Math.hypot(x-m[0],z-m[1])<m[2]))continue;
-    const h=3.0+random()*4,yaw=random()*Math.PI;
-    trunks.push({position:[x,h*.32,z],scale:[h*.04,h*.64,h*.04],yaw,color:'#635141'});
-    for(let j=0;j<3;j++){const r=h*(.28-j*.055);crowns.push({position:[x,h*(.42+j*.18),z],scale:[r,h*.5,r],yaw,color:j===2?'#5c794c':'#385948'});}
-  }
-  repeated('Pinhal dos Cumes',new THREE.CylinderGeometry(.8,1,1,5),trunks,'foliage');
-  repeated('Copas dos Cumes',new THREE.ConeGeometry(1,1,7),crowns,'foliage');
-
+  addStuntLandscape(group,textures,instanced,mountainCenters);
   // A branded gantry on flat ground; checkpoint side lights leave the jumps unobstructed.
   const finish=stuntPointAt(18);
   const gantry=new THREE.Group();gantry.position.set(finish.x,0,finish.z);gantry.rotation.y=Math.atan2(-finish.dx,-finish.dz);group.add(gantry);

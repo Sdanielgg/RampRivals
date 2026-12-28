@@ -23,6 +23,14 @@ export type Gearing = 'low' | 'high';
 export const worldBoundary = 4000;
 type StateVector = { x: number; y: number; z: number };
 export type VehiclePhysicsState = { position: StateVector; quaternion: StateVector & { w: number }; velocity: StateVector; angularVelocity: StateVector; steering: number; transmission?: TransmissionState; competitionFuel?: number; competitionUpgrades?: UpgradeLevels; wheels: { rotation: number; deltaRotation: number; suspensionLength: number; steering: number; isInContact?: boolean }[] };
+// Longer spring travel and near-critical damping for the jump-focused race.
+// Ordinary trail driving and the server keep their original vehicle setup.
+const stuntSuspension: Record<VehicleId, { rest: number; travel: number; stiffness: number; compression: number; rebound: number }> = {
+  jeep: { rest: .44, travel: .32, stiffness: 26, compression: 5.8, rebound: 6.0 },
+  crawler: { rest: .57, travel: .43, stiffness: 24, compression: 5.5, rebound: 5.8 },
+  rally: { rest: .29, travel: .23, stiffness: 32, compression: 6.3, rebound: 6.5 },
+  gt3: { rest: .26, travel: .21, stiffness: 38, compression: 6.7, rebound: 7.0 },
+};
 const terrainMaterial = new Material('terrain');
 const skidMaterial = new Material('chassis-skid');
 const tyreStopMaterial = new Material('tyre-bump-stop');
@@ -91,6 +99,9 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' = false) 
 
 export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World, includeChallenge: boolean | 'stunt' = false) {
   const spec = vehicles[vehicleId];
+  const suspension = includeChallenge === 'stunt' ? stuntSuspension[vehicleId] : {
+    rest: spec.suspensionRest, travel: spec.suspensionTravel, stiffness: spec.suspensionStiffness, compression: 4.4, rebound: 2.3,
+  };
   let competitionFuel: number | null = null;
   let competitionUpgrades = baseUpgrades();
   let tuning = upgradedParameters(vehicleId, competitionUpgrades);
@@ -105,10 +116,10 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
   for (const [x, z] of [[-spec.track, -1.12], [spec.track, -1.12], [-spec.track, 1.15], [spec.track, 1.15]]) {
     vehicle.addWheel({
       radius: spec.wheelRadius, directionLocal: new Vec3(0, -1, 0), axleLocal: new Vec3(-1, 0, 0),
-      chassisConnectionPointLocal: new Vec3(x, 0, z * spec.lengthScale), suspensionStiffness: spec.suspensionStiffness,
-      suspensionRestLength: spec.suspensionRest, frictionSlip: spec.grip, dampingRelaxation: 2.3,
-      dampingCompression: 4.4, maxSuspensionForce: 16000, rollInfluence: spec.rollInfluence,
-      maxSuspensionTravel: spec.suspensionTravel,
+      chassisConnectionPointLocal: new Vec3(x, 0, z * spec.lengthScale), suspensionStiffness: suspension.stiffness,
+      suspensionRestLength: suspension.rest, frictionSlip: spec.grip, dampingRelaxation: suspension.rebound,
+      dampingCompression: suspension.compression, maxSuspensionForce: includeChallenge === 'stunt' ? spec.mass * 24 : 16000, rollInfluence: spec.rollInfluence,
+      maxSuspensionTravel: suspension.travel,
     });
     // A ray has no volume when the vehicle is on its side. Rigid tyres at full
     // compression support a rollover and act as suspension bump stops, while
@@ -117,7 +128,7 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     const tyreStop = new Cylinder(spec.wheelRadius, spec.wheelRadius, spec.wheelWidth, 12);
     tyreStop.material = tyreStopMaterial;
     chassis.addShape(tyreStop,
-      new Vec3(x, -Math.max(0, spec.suspensionRest - spec.suspensionTravel), z * spec.lengthScale), axleRotation);
+      new Vec3(x, -Math.max(0, suspension.rest - suspension.travel), z * spec.lengthScale), axleRotation);
   }
   // Update drive before the vehicle's own pre-step wheel simulation.
   let updateDriveForce = () => {};
@@ -146,6 +157,118 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
   const upAxis = new Vec3(0, 1, 0);
   const steeringRotation = new Quaternion();
   const spinRotation = new Quaternion();
+  // Preserve natural pitch and roll. Only heading is constrained by steering,
+  // and lateral rotation is stabilised when the surface cannot justify it.
+  const rightAxis = new Vec3(1, 0, 0), rollAxis = new Vec3(0, 0, 1);
+  const actualRight = new Vec3(), actualForward = new Vec3();
+  const baseRight = new Vec3(), baseUp = new Vec3(), baseRoll = new Vec3();
+  const yawRotation = new Quaternion(), pitchRotation = new Quaternion(), rollRotation = new Quaternion();
+  const baseRotation = new Quaternion();
+  let stuntHeading = 0;
+  let stuntSteer = 0, stuntFlip = 0, flightTicks = 0, landingTime = 0, previousVerticalSpeed = 0;
+  let lateralGrace = 0, airborneRoll = false;
+
+  function lockStuntRotation() {
+    const wheels = vehicle.wheelInfos.filter(wheel => wheel.isInContact).length;
+    const contacts = world.contacts.filter(c => c.bi === chassis || c.bj === chassis);
+    const onGround = wheels > 0 || contacts.length > 0;
+    const previouslyJustifiedRoll = airborneRoll;
+    const dt = fixedTimeStep;
+    const fx = -Math.sin(stuntHeading), fz = -Math.cos(stuntHeading);
+    const rx = Math.cos(stuntHeading), rz = -Math.sin(stuntHeading);
+    const signedSpeed = chassis.velocity.x * fx + chassis.velocity.z * fz;
+    const wheelbase = 2.27 * spec.lengthScale, half = wheelbase * .5;
+    const x = chassis.position.x, z = chassis.position.z;
+    const incline = (stuntHeightAt(x + fx * half, z + fz * half) - stuntHeightAt(x - fx * half, z - fz * half)) / wheelbase;
+    let yawRate = 0;
+
+    // Compare real terrain under the left/right pairs, not noisy individual ray hits.
+    let crossfall = 0;
+    for (const offset of [-half, half]) {
+      const px = x + fx * offset, pz = z + fz * offset;
+      const a = stuntHeightAt(px + rx * spec.track, pz + rz * spec.track);
+      const b = stuntHeightAt(px - rx * spec.track, pz - rz * spec.track);
+      crossfall = Math.max(crossfall, Math.abs(a - b) / (2 * spec.track));
+    }
+    const sideImpact = contacts.some(contact =>
+      Math.abs(contact.ni.x * rx + contact.ni.z * rz) > .55 &&
+      Math.abs(contact.ni.y) < .8 && Math.abs(contact.getImpactVelocityAlongNormal()) > 1.5);
+    if (onGround) {
+      // Only a player steering input can change heading. Impacts cannot spin the car.
+      if (wheels >= 2 && stuntSteer !== 0 && Math.abs(signedSpeed) > .25) {
+        const requested = Math.sign(stuntSteer * signedSpeed);
+        const maxRate = Math.min(1.9, Math.abs(signedSpeed * Math.tan(steering) / wheelbase) * 1.15 + .035);
+        yawRate = requested * Math.max(0, Math.min(maxRate, requested * chassis.angularVelocity.y));
+      }
+      stuntHeading += yawRate * dt;
+      if (flightTicks >= 6 && previousVerticalSpeed < -1.5) landingTime = .38;
+      flightTicks = 0;
+      // Preserve lateral motion from an actual side slope or collision, including
+      // the following flight. An ordinary symmetric ramp does not grant this.
+      lateralGrace = crossfall > .075 || sideImpact ? .5 : Math.max(0, lateralGrace - dt);
+      airborneRoll = lateralGrace > 0;
+    } else {
+      flightTicks++;
+    }
+
+    // Extract the natural pitch/roll from this physics tick, relative to the most
+    // recent player-controlled heading. Roll is measured around the pitched axis.
+    chassis.quaternion.vmult(forwardAxis, actualForward);
+    chassis.quaternion.vmult(rightAxis, actualRight);
+    const pitch = Math.atan2(actualForward.y, -actualForward.x * Math.sin(stuntHeading) - actualForward.z * Math.cos(stuntHeading));
+    yawRotation.setFromAxisAngle(upAxis, stuntHeading);
+    pitchRotation.setFromAxisAngle(rightAxis, pitch);
+    yawRotation.mult(pitchRotation, baseRotation);
+    baseRotation.vmult(rightAxis, baseRight);
+    baseRotation.vmult(upAxis, baseUp);
+    baseRotation.vmult(rollAxis, baseRoll);
+    let roll = Math.atan2(actualRight.dot(baseUp), actualRight.dot(baseRight));
+    let pitchRate = chassis.angularVelocity.dot(baseRight);
+    let rollRate = chassis.angularVelocity.dot(baseRoll) - yawRate * baseRoll.y;
+    // Do not straighten a car in the middle of a real rollover; it remains
+    // physically free until its lateral motion has actually settled.
+    if (onGround && previouslyJustifiedRoll && (Math.abs(roll) > .22 || Math.abs(rollRate) > .8)) {
+      airborneRoll = true;
+      lateralGrace = Math.max(lateralGrace, .14);
+    }
+
+    if (!onGround && stuntFlip !== 0) {
+      const target = stuntFlip * economyRules.maxAirPitchSpeed;
+      const change = tuning.airAcceleration * dt;
+      pitchRate += Math.max(-change, Math.min(change, target - pitchRate));
+    }
+    // A genuine bank/side impact grants natural roll. Otherwise allow modest body
+    // lean through turns and remove accidental roll on a straight jump.
+    if (!airborneRoll) {
+      const rollDamping = onGround ? (stuntSteer ? 4 : 12) : 20;
+      roll *= Math.exp(-rollDamping * dt);
+      rollRate *= Math.exp(-rollDamping * dt);
+      if (!onGround && Math.abs(roll) < .006 && Math.abs(rollRate) < .12) roll = rollRate = 0;
+    }
+
+    // Keep the improved suspension and the same short landing rebound damper.
+    // Pitch remains physical in both directions, including at the ramp lip.
+    if (landingTime > 0) {
+      const followingRoad = signedSpeed * incline;
+      const excess = chassis.velocity.y - followingRoad;
+      if (excess > .25) chassis.velocity.y = followingRoad + Math.min(.55, excess * .25);
+      if (onGround) pitchRate *= Math.exp(-4 * dt);
+      landingTime = Math.max(0, landingTime - dt);
+    }
+    rollRotation.setFromAxisAngle(rollAxis, roll);
+    baseRotation.mult(rollRotation, chassis.quaternion);
+    chassis.quaternion.normalize();
+    chassis.angularVelocity.set(
+      baseRight.x * pitchRate + baseRoll.x * rollRate,
+      baseRight.y * pitchRate + baseRoll.y * rollRate + yawRate,
+      baseRight.z * pitchRate + baseRoll.z * rollRate,
+    );
+    previousVerticalSpeed = chassis.velocity.y;
+    chassis.aabbNeedsUpdate = true;
+    chassis.updateInertiaWorld(true);
+  }
+
+  if (includeChallenge === 'stunt') world.addEventListener('postStep', lockStuntRotation);
   function getWheelTransforms(interpolate = true) {
     const alpha = interpolate ? world.accumulator / fixedTimeStep : 1;
     const bodyRotation = interpolate ? chassis.interpolatedQuaternion : chassis.quaternion;
@@ -170,7 +293,9 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
   }
   let steering = 0;
   function reset(spawn = { x: 0, y: 1.2, z: 0, yaw: -0.35 }) {
-    chassis.position.set(spawn.x, Math.max(spawn.y, spec.wheelRadius + spec.suspensionRest + 0.3), spawn.z); chassis.quaternion.setFromEuler(0, spawn.yaw, 0);
+    chassis.position.set(spawn.x, Math.max(spawn.y, spec.wheelRadius + suspension.rest + 0.3), spawn.z); chassis.quaternion.setFromEuler(0, spawn.yaw, 0);
+    stuntHeading = spawn.yaw; lateralGrace = 0; airborneRoll = false;
+    stuntSteer = stuntFlip = flightTicks = landingTime = previousVerticalSpeed = 0;
     chassis.velocity.setZero(); chassis.angularVelocity.setZero(); chassis.force.setZero(); chassis.torque.setZero();
     chassis.previousPosition.copy(chassis.position); chassis.interpolatedPosition.copy(chassis.position);
     chassis.previousQuaternion.copy(chassis.quaternion); chassis.interpolatedQuaternion.copy(chassis.quaternion);
@@ -265,11 +390,13 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
       fuelScale = competitionFuel <= 0 ? 0 : use > 0 ? Math.min(1, competitionFuel / use) : 1;
       competitionFuel = Math.max(0, competitionFuel - use);
     }
-    const surfaceHeight = includeChallenge === 'stunt' ? stuntHeightAt(chassis.position.x, chassis.position.z) : terrainHeightAt(chassis.position.x, chassis.position.z);
-    if (chassis.position.y - surfaceHeight > (includeChallenge === 'stunt' ? .65 : 2.5) && !vehicle.wheelInfos.some(w => w.isInContact) && !bodyContact()) {
+    stuntSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    stuntFlip = (input.flipBackward ? 1 : 0) - (input.flipForward ? 1 : 0);
+    const surfaceHeight = terrainHeightAt(chassis.position.x, chassis.position.z);
+    if (includeChallenge !== 'stunt' && chassis.position.y - surfaceHeight > 2.5 && !vehicle.wheelInfos.some(w => w.isInContact) && !bodyContact()) {
       chassis.vectorToLocalFrame(chassis.angularVelocity, localAngular);
       const pitch = (input.flipBackward ? 1 : 0) - (input.flipForward ? 1 : 0)
-        + (includeChallenge === 'stunt' ? 0 : (input.brake ? .15 : 0) - (input.throttle ? .15 : 0));
+        + (input.brake ? .15 : 0) - (input.throttle ? .15 : 0);
       if (pitch) {
         const acceleration = Math.max(-tuning.airAcceleration, Math.min(tuning.airAcceleration, (pitch * economyRules.maxAirPitchSpeed - localAngular.x) / dt));
         chassis.quaternion.vmult(new Vec3(chassis.inertia.x * acceleration, 0, 0), airTorque); chassis.applyTorque(airTorque);
@@ -310,7 +437,7 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
       return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularSpeed: chassis.angularVelocity.length(),
         wheels: vehicle.wheelInfos.filter(w => w.isInContact).length, bodyContact: contacts.length > 0,
         impact: contacts.reduce((peak, c) => Math.max(peak, Math.abs(c.getImpactVelocityAlongNormal())), 0),
-        clearance: chassis.position.y - (includeChallenge === 'stunt' ? stuntHeightAt(chassis.position.x, chassis.position.z) : competitionFuel !== null ? economyHeightAt(chassis.position.x, chassis.position.z) : 0) - spec.wheelRadius - spec.suspensionRest };
+        clearance: chassis.position.y - (includeChallenge === 'stunt' ? stuntHeightAt(chassis.position.x, chassis.position.z) : competitionFuel !== null ? economyHeightAt(chassis.position.x, chassis.position.z) : 0) - spec.wheelRadius - suspension.rest };
     },
     getState(): VehiclePhysicsState {
       return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularVelocity: { ...chassis.angularVelocity }, steering, transmission: transmission.getState(),
@@ -326,6 +453,13 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
       chassis.quaternion.set(state.quaternion.x, state.quaternion.y, state.quaternion.z, state.quaternion.w); chassis.quaternion.normalize();
       chassis.velocity.set(state.velocity.x, state.velocity.y, state.velocity.z);
       chassis.angularVelocity.set(state.angularVelocity.x, state.angularVelocity.y, state.angularVelocity.z);
+      if (includeChallenge === 'stunt') {
+        chassis.quaternion.vmult(rightAxis, actualRight);
+        if (Math.hypot(actualRight.x, actualRight.z) > 1e-5) stuntHeading = Math.atan2(-actualRight.z, actualRight.x);
+        stuntSteer = stuntFlip = flightTicks = landingTime = lateralGrace = 0;
+        airborneRoll = false; previousVerticalSpeed = chassis.velocity.y;
+        chassis.updateInertiaWorld(true);
+      }
       chassis.force.setZero(); chassis.torque.setZero(); chassis.aabbNeedsUpdate = true;
       chassis.previousPosition.copy(chassis.position); chassis.interpolatedPosition.copy(chassis.position);
       chassis.previousQuaternion.copy(chassis.quaternion); chassis.interpolatedQuaternion.copy(chassis.quaternion);
@@ -344,6 +478,6 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     },
     startTrail() { reset(trailStart); },
     startRace(slot = 0) { reset(raceSpawn(slot)); },
-    dispose() { world.removeEventListener('postStep', recordWheels); world.removeEventListener('preStep', applyAerodynamics); world.removeEventListener('preStep', updateDriveOnStep); vehicle.removeFromWorld(world); },
+    dispose() { world.removeEventListener('postStep', recordWheels); world.removeEventListener('postStep', lockStuntRotation); world.removeEventListener('preStep', applyAerodynamics); world.removeEventListener('preStep', updateDriveOnStep); vehicle.removeFromWorld(world); },
   };
 }

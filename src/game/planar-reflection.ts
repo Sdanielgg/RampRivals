@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { seededRandom } from './visual-theme';
+import { stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } from './stunt-surfaces';
 
 export const reflectionZones = [
   { x: 0, z: 0, range: 34 },
@@ -8,8 +9,9 @@ export const reflectionZones = [
 ] as const;
 export const reflectionSize = { width: 384, height: 256 } as const;
 
-export function reflectionNear(x: number, z: number) {
-  return reflectionZones.some(zone => Math.hypot(x - zone.x, z - zone.z) < zone.range);
+const puddleZones = stuntPuddles.map(puddle => ({ ...puddleCenter(puddle), range: 48 }));
+export function reflectionNear(x: number, z: number, stunt = false) {
+  return (stunt ? puddleZones : reflectionZones).some(zone => Math.hypot(x - zone.x, z - zone.z) < zone.range);
 }
 
 /** Two coplanar patches in one geometry, so there is only one reflection pass. */
@@ -54,6 +56,32 @@ function reflectionGeometry() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('reflectStrength', new THREE.Float32BufferAttribute(strength, 1));
   geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** All puddles share a single horizontal mirror and a single GPU render target. */
+function stuntReflectionGeometry() {
+  const positions: number[] = [], strength: number[] = [], indices: number[] = [];
+  function add(x: number, z: number, alpha: number) {
+    const index = positions.length / 3;
+    positions.push(x, -z, 0); strength.push(alpha); return index;
+  }
+  for(const puddle of stuntPuddles){
+    const p=puddleCenter(puddle), center=add(p.x,p.z,.95);
+    const inner:number[]=[],outer:number[]=[];
+    for(let i=0;i<puddleSides;i++){
+      const a=puddleEdge(puddle,i,.76),b=puddleEdge(puddle,i,1);
+      inner.push(add(a.x,a.z,.94));outer.push(add(b.x,b.z,0));
+    }
+    for(let i=0;i<puddleSides;i++){
+      const j=(i+1)%puddleSides;
+      indices.push(center,inner[i],inner[j],inner[i],outer[i],outer[j],inner[i],outer[j],inner[j]);
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('reflectStrength',new THREE.Float32BufferAttribute(strength,1));
+  geometry.setIndex(indices);geometry.computeVertexNormals();geometry.computeBoundingSphere();
   return geometry;
 }
 
@@ -102,6 +130,8 @@ const shader = {
 
 export function createPlanarReflection() {
   const geometry = reflectionGeometry();
+  const puddleGeometry = stuntReflectionGeometry();
+  let stuntActive = false;
   const reflector = new Reflector(geometry, {
     color: '#c4d6db', textureWidth: reflectionSize.width, textureHeight: reflectionSize.height,
     clipBias: .002, multisample: 0, shader,
@@ -155,9 +185,16 @@ export function createPlanarReflection() {
   function updateVisibility() { reflector.visible = enabled && supported && near; }
   return {
     mesh: reflector,
-    update(position: THREE.Vector3) { near = reflectionNear(position.x, position.z); updateVisibility(); },
+    update(position: THREE.Vector3, stunt = false) {
+      if(stunt!==stuntActive){
+        stuntActive=stunt;reflector.geometry=stunt?puddleGeometry:geometry;
+        reflector.position.y=stunt?stuntWaterLevel:.017;
+        lastRender=-Infinity;
+      }
+      near=reflectionNear(position.x,position.z,stunt);updateVisibility();
+    },
     setReduced(reduced: boolean) { enabled = !reduced; lastRender = -Infinity; updateVisibility(); },
-    dispose() { reflector.dispose(); geometry.dispose(); },
+    dispose() { reflector.dispose(); geometry.dispose(); puddleGeometry.dispose(); },
   };
 }
 

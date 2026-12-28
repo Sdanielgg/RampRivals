@@ -54,6 +54,33 @@ for(let lap=1;lap<=3;lap++){
 assert(run.status().total===3*stuntGates.length);
 console.log('Map checks:',Math.round(stuntLength),'m per lap,',stuntGates.length,'gates, six jumps, two hills,',stuntTerrains.length,'collision tiles, three ordered laps.');
 
+// Symmetric jumps stabilise accidental roll, but pitch retains physical momentum.
+const sideAxis = new Vec3(1,0,0);
+for(const spec of vehicleList){
+  for(const yaw of [0,.8,Math.PI/2,-2.4]){
+    const car=createPhysics(spec.id,undefined,'stunt');
+    car.reset({x:650,y:40,z:0,yaw});
+    const right=new Vec3(Math.cos(yaw),0,-Math.sin(yaw));
+    const sideways=new Vec3(Math.sin(yaw),0,Math.cos(yaw));
+    right.scale(-1.1,car.chassis.angularVelocity);
+    car.chassis.angularVelocity.vadd(sideways.scale(.65),car.chassis.angularVelocity);
+    for(let i=0;i<30;i++)car.step(1/60,emptyControls());
+    const front=car.chassis.quaternion.vmult(new Vec3(0,0,-1));
+    assert(front.y<-.15,'The vehicle retains natural pitch momentum without any input');
+    assert(Math.abs(car.chassis.quaternion.vmult(sideAxis).y)<.055,'Unmotivated lateral rotation fades away on a symmetric jump');
+    assert(car.chassis.angularVelocity.dot(right)<-.1,'Pitch is not locked');
+    car.dispose();
+  }
+}
+const steeringCar=createPhysics('jeep',undefined,'stunt');
+steeringCar.reset({x:450,y:1.5,z:135,yaw:0});
+for(let i=0;i<120;i++)steeringCar.step(1/60,{...emptyControls(),brake:true});
+for(let i=0;i<75;i++)steeringCar.step(1/60,{...emptyControls(),throttle:true,left:true});
+assert(Math.abs(steeringCar.chassis.quaternion.vmult(sideAxis).z)>.08,'Steering on the road still changes yaw');
+steeringCar.dispose();
+console.log('Natural pitch, symmetric roll stabilisation and steering passed.');
+
+
 const launch=stuntJumps[0], localForward=new Vec3(0,0,-1);
 for(const spec of vehicleList){
  const car=createPhysics(spec.id,undefined,'stunt');
@@ -79,6 +106,7 @@ for(const spec of vehicleList){
 console.log('All four vehicles can launch from the first ramp.');
 
 // Exercise the real airborne pitch controls, then counter-rotate to land upright.
+for(const direction of [1,-1]){
 const flipCar=createPhysics('gt3',undefined,'stunt');
 flipCar.reset({x:launch.origin.x,z:launch.origin.z+55,y:1.5,yaw:0});
 for(let i=0;i<120;i++)flipCar.step(1/60,{...emptyControls(),brake:true});
@@ -91,28 +119,29 @@ for(let tick=0;tick<1200;tick++){
   flipCar.chassis.vectorToLocalFrame(flipCar.chassis.angularVelocity,ang);
   const remaining=targetAngle-angle;
   // Brake the rotation before completing it; this is a test driver using the real Q/E controls.
-  if(remaining>Math.max(0,ang.x*ang.x/30)+.03)flipBackward=true;
-  else if(ang.x>.20||remaining<-.12)flipForward=true;
+  if(remaining>Math.max(0,ang.x*ang.x/30)+.03){flipBackward=direction===1;flipForward=direction===-1;}
+  else if(ang.x*direction>.20||remaining<-.12){flipForward=direction===1;flipBackward=direction===-1;}
  }
  flipCar.step(1/60,{...emptyControls(),throttle:true,flipBackward,flipForward});
  const sample=flipCar.getStuntSample();
  const along=(sample.position.x-launch.origin.x)*launch.origin.dx+(sample.position.z-launch.origin.z)*launch.origin.dz;
  if(!airborne&&along>launch.approach-8&&sample.wheels===0&&!sample.bodyContact){
   airborne=true;const facing=flipCar.chassis.quaternion.vmult(localForward);
-  targetAngle=2*Math.PI-Math.asin(Math.max(-1,Math.min(1,facing.y)));
+  targetAngle=2*Math.PI-direction*Math.asin(Math.max(-1,Math.min(1,facing.y)));
  }
  if(airborne&&sample.wheels===0&&!sample.bodyContact){
-  flipCar.chassis.vectorToLocalFrame(flipCar.chassis.angularVelocity,ang);angle+=ang.x/60;maxAngle=Math.max(maxAngle,angle);
+  flipCar.chassis.vectorToLocalFrame(flipCar.chassis.angularVelocity,ang);angle+=ang.x*direction/60;maxAngle=Math.max(maxAngle,angle);
  }
  if(airborne&&sample.wheels>=3&&maxAngle>5.5){
   const up=flipCar.chassis.quaternion.vmult(new Vec3(0,1,0)).y;
-  if(up>.75){landed=true;console.log('Real flip:',maxAngle.toFixed(2),'radians; upright landing',up.toFixed(2));break;}
+  if(up>.75){landed=true;console.log(direction===-1?'Real front flip:':'Real back flip:',maxAngle.toFixed(2),'radians; upright landing',up.toFixed(2));break;}
  }
  if(along>155)break;
 }
-assert(maxAngle>5.5,'Airborne controls allow a full rotation');
-assert(landed,'A controlled flip can land upright');
+assert(maxAngle>5.5,'Airborne controls allow a full rotation for direction '+direction);
+assert(landed,'A controlled flip can land upright for direction '+direction);
 flipCar.dispose();
+}
 console.log('Physical flip and landing checks passed.');
 
 if(process.argv.includes('--lap')){
@@ -145,4 +174,3 @@ if(process.argv.includes('--lap')){
  assert.equal(trial.status().lap,2,'A real vehicle completes the full route, not only simulated checkpoints');
  car.dispose();
 }
-

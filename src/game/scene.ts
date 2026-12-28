@@ -335,7 +335,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
       atmosphere.advance(dt);
-      reflections.update(jeep.body.position); bloom.render(scene, camera,
+      reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt'); bloom.render(scene, camera,
         challengeScene ? (challenge.status().courseId === 'stunt' ? stuntLighting?.occlusion : challengeLighting?.occlusion) ?? baseLighting.occlusion : baseLighting.occlusion);
       motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
       gl.endFrameEXP();

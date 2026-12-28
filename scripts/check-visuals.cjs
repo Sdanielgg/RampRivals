@@ -550,3 +550,66 @@ let atmosphereDisposed=false;atmosphere.map.addEventListener('dispose',()=>atmos
 sky.geometry.dispose(); sky.material.dispose(); atmosphere.dispose();assert(atmosphereDisposed);
 console.log('Atmosphere checks passed: seeded seamless fBm, shared sky/mist texture, animated wind and disposal.');
 console.log('Sky checks passed: world-fixed sun, shared direction and chase-camera visibility.');
+
+// Expanded scenery of Rota dos Cumes: two actual materials, flat water and varied geometry.
+const { stuntDirtAt, stuntDirtSections, stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } = load('stunt-surfaces');
+const { stuntHeightAt, stuntSamples, clearOfStuntRoute } = load('stunt-course');
+const { stuntMeadowHeight, stuntGroundGrid } = load('stunt-landscape');
+const { createStuntScene } = load('stunt-scene');
+assert.equal(stuntDirtSections.length,4);
+assert(stuntDirtAt(40)&&stuntDirtAt(400)&&!stuntDirtAt(10)&&!stuntDirtAt(700));
+assert(stuntPuddles.length>=6, 'Multiple coplanar puddles must remain after filtering ramps');
+for(const puddle of stuntPuddles){
+  const center=puddleCenter(puddle);
+  assert(stuntHeightAt(center.x,center.z)<.001);
+  for(let i=0;i<puddleSides;i++){
+    const p=puddleEdge(puddle,i,1.14);
+    assert(stuntHeightAt(p.x,p.z)<.001);
+    assert(!clearOfStuntRoute(p.x,p.z,10),'Puddles stay inside the driving corridor');
+  }
+}
+for(const p of stuntSamples.filter((_,i)=>i%20===0)) assert.equal(stuntMeadowHeight(p.x,p.z),-.025);
+const sceneryTextures=createProceduralTextures();
+for(const instancing of [true,false]){
+  const world=createStuntScene(sceneryTextures,instancing).group;
+  const road=world.getObjectByName('Pista dos Cumes');
+  assert.equal(road.material.length,2);
+  assert.equal(road.material[0].map,sceneryTextures.get('asphalt'));
+  assert.equal(road.material[1].map,sceneryTextures.get('dirt'));
+  assert.equal(road.geometry.groups.reduce((n,g)=>n+g.count,0),road.geometry.index.count);
+  assert.equal(road.geometry.groups.filter(g=>g.materialIndex===1).length,4);
+  const positions=road.geometry.getAttribute('position');
+  let roughness=0;
+  for(let i=0;i<positions.count;i+=3){
+    const relief=positions.getY(i)-stuntHeightAt(positions.getX(i),positions.getZ(i))-.045;
+    assert(Math.abs(relief)<.016,'Visual displacement does not change the collision profile');
+    roughness=Math.max(roughness,Math.abs(relief));
+  }
+  assert(roughness>.003);
+  const ground=world.getObjectByName('Terreno base dos Cumes').geometry.attributes.position;
+  assert.equal(ground.count,(stuntGroundGrid.divisions+1)**2);
+  assert([...Array(ground.count).keys()].some(i=>ground.getY(i)>.7));
+  for(const name of ['Pinheiros da serra','Carvalhos e bétulas','Choupos','Troncos de bétula','Blocos de granito','Lajes de xisto','Arenito erodido','Matos baixos']){
+    const mesh=world.getObjectByName(name);
+    assert(mesh,'Missing scenery: '+name);
+    assert.equal(mesh.isInstancedMesh===true,instancing);
+    assert(mesh.geometry.attributes.position.count>0);
+  }
+  const water=world.getObjectByName('Poças de chuva e margens húmidas');
+  assert.equal(water.geometry.attributes.position.count,stuntPuddles.length*(puddleSides*2+1));
+  assert(water.geometry.attributes.normal.getY(0)>.9);
+  world.traverse(o=>{if(o.isMesh){o.geometry.dispose();(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());if(o.isInstancedMesh)o.dispose();}});
+}
+const puddleMirror = createPlanarReflection();
+const puddlePos=puddleCenter(stuntPuddles[0]);
+puddleMirror.update(new THREE.Vector3(puddlePos.x,0,puddlePos.z),true);
+assert(puddleMirror.mesh.visible);
+assert.equal(puddleMirror.mesh.position.y,stuntWaterLevel);
+assert(puddleMirror.mesh.geometry.getAttribute('normal').getZ(0)>.9,'Reflection triangles face the camera above the water');
+const activeGeometry=puddleMirror.mesh.geometry;
+puddleMirror.setReduced(true);assert(!puddleMirror.mesh.visible);
+puddleMirror.setReduced(false);assert(puddleMirror.mesh.visible);
+puddleMirror.update(new THREE.Vector3(0,0,0),false);
+assert(puddleMirror.mesh.visible&&puddleMirror.mesh.geometry!==activeGeometry);
+puddleMirror.dispose();sceneryTextures.dispose();
+console.log('Rota dos Cumes landscape checks passed: four dirt sections, '+stuntPuddles.length+' puddles, displaced meadow, four tree types and three rock types, both GPU and fallback batches.');

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { circuitCheckpoints } from './circuit-race';
 import { batchModel } from './trail-models';
+import { RallyLook } from './visual-theme';
 
 export function createCircuitMarkers() {
   const group = new THREE.Group(); group.name = 'Checkpoints do circuito'; group.visible = false;
-  const active = new THREE.MeshBasicMaterial({ color: '#ffd05c' });
+  const active = new THREE.MeshBasicMaterial({ color: RallyLook.amber });
   const passed = new THREE.MeshBasicMaterial({ color: '#71b891' });
   const waiting = new THREE.MeshBasicMaterial({ color: '#647d7c' });
   const post = new THREE.BoxGeometry(0.16, 3.5, 0.16);

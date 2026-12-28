@@ -10,3 +10,6 @@ export const GameUI = {
   ink: '#201b13',
   overlay: '#141719eb',
 } as const;
+
+/** The yellow used on the Ramp Rivals wordmark and menu controls. */
+export const MenuUI = { ...GameUI, accent: '#ffd129' } as const;

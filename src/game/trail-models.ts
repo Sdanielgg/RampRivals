@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { VehicleSpec } from './vehicles';
+import { RallyLook } from './visual-theme';
 
 type Materials = Record<'paint' | 'dark' | 'metal' | 'glass' | 'lamp' | 'red', THREE.MeshStandardMaterial>;
 type Point = [number, number, number];
@@ -68,8 +69,9 @@ function builder(body: THREE.Group) {
 
 function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
   const { box, quad, tube, mesh } = builder(body);
-  const white = new THREE.MeshStandardMaterial({ color: '#eeeee7', roughness: .32, metalness: .14, side: THREE.DoubleSide });
+  const white = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.ivory, roughness: .58, metalness: .1, side: THREE.DoubleSide });
   m.lamp.side = THREE.DoubleSide; m.red.side = THREE.DoubleSide;
+  const amber = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.amber, roughness: .7, side: THREE.DoubleSide, flatShading: true });
   // z, half-width, shoulder, bonnet/deck. Swollen arches blend into a short nose.
   const sections = [[-1.82,.73,.34,.38],[-1.62,.85,.49,.49],[-1.12,.98,.60,.57],[-.76,.88,.59,.64],
     [-.30,.83,.54,.58],[.30,.84,.54,.58],[.90,.97,.65,.62],[1.15,.99,.65,.66],[1.55,.89,.60,.67],[1.78,.79,.46,.56]];
@@ -106,12 +108,12 @@ function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.computeVertexNormals();
     return mesh(geometry, material);
   }
-  surface(80, 12, (t, v) => {
+  surface(48, 10, (t, v) => {
     const z = THREE.MathUtils.lerp(-1.82, 1.78, t); const u = v * 2 - 1;
     return [widthAt(z) * u, topAt(z, u), z];
   }, white);
   for (const side of [-1, 1]) {
-    surface(112, 5, (t, v) => {
+    surface(64, 4, (t, v) => {
       const z = THREE.MathUtils.lerp(-1.82, 1.78, t);
       return [side * widthAt(z) * (1 - .035 * v * v), THREE.MathUtils.lerp(topAt(z, 1), lower(z), v), z];
     }, white);
@@ -132,8 +134,9 @@ function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
     const section = canopyProfile.getPoint((i + t) / (cabin.length - 1));
     return [sample(cabin, z, 2) * Math.sin(angle), .55 + (section.y - .55) * Math.pow(Math.max(0, Math.cos(angle)), .5) + lift, section.x];
   }
-  surface(48, 24, (t, v) => canopy(THREE.MathUtils.lerp(-.80, 1.54, t), (v - .5) * Math.PI), m.glass);
-  surface(28, 14, (t, v) => canopy(THREE.MathUtils.lerp(-.29, .65, t), (v - .5) * 1.85, .014), m.dark);
+  surface(32, 16, (t, v) => canopy(THREE.MathUtils.lerp(-.80, 1.54, t), (v - .5) * Math.PI), m.glass);
+  surface(18, 12, (t, v) => canopy(THREE.MathUtils.lerp(-.29, .65, t), (v - .5) * 1.85, .014), m.dark);
+  surface(18, 3, (t, v) => canopy(THREE.MathUtils.lerp(-.29, .65, t), (v - .5) * .19, .022), amber);
   for (const side of [-1, 1]) {
     tube(Array.from({ length: 12 }, (_, i) => canopy(THREE.MathUtils.lerp(-.79, -.28, i / 11), side * .98, .012)), .025, white);
     tube(Array.from({ length: 20 }, (_, i) => canopy(THREE.MathUtils.lerp(-.79, 1.53, i / 19), side * Math.PI / 2, .008)), .018, white);
@@ -154,6 +157,7 @@ function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
     }, m.paint);
     box([.032,.24,.28],[side * (widthAt(.02) + .014), .29,.02],m.dark);
     box([.036,.15,.035],[side * (widthAt(.02) + .019),.29,.02],white);
+    surface(12, 3, (t,v) => { const z = THREE.MathUtils.lerp(-.65,.18,t); return [side * (widthAt(z) + .012),.43 + v * .06,z]; }, amber);
     box([.045,.32,.15],[side * .60,1.30,.98],m.dark);
     box([.25,.045,.45],[side * .79,-.14,1.48],m.dark);
   }
@@ -175,13 +179,15 @@ function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
 
 export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
   const crawler = spec.id === 'crawler';
-  m.paint.flatShading = false; m.paint.roughness = .36; m.paint.metalness = .18;
-  m.glass.color.set('#192f3b'); m.glass.roughness = .16;
+  m.paint.flatShading = true; m.paint.roughness = .58; m.paint.metalness = .12;
+  m.glass.color.set(RallyLook.glass); m.glass.roughness = .28;
   m.glass.side = THREE.DoubleSide; m.paint.side = THREE.DoubleSide;
-  const trim = m.dark; trim.color.set('#191e21'); trim.flatShading = false; trim.side = THREE.DoubleSide;
+  const trim = m.dark; trim.color.set(RallyLook.dark); trim.flatShading = true; trim.side = THREE.DoubleSide;
   if (spec.id === 'rally') { addRallyBody(body, m, spec); return; }
   const bodyPaint = m.paint;
   const { box, quad, tube, disc } = builder(body);
+  const accent = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.amber, roughness: .7, flatShading: true });
+  const stripe = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.ivory, roughness: .7, flatShading: true });
   // Narrow cabin, wide shoulders and actual wheel cut-outs, sized to the physics axles.
   const width = (spec.track + spec.wheelWidth * .43) / spec.widthScale;
   const shoulder = .59;
@@ -213,6 +219,12 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
       tube(points, .055, trim);
     }
     box([.09, .09, 1.05], [side * width * .97, -.06, .02], trim);
+    // Small rally livery panels, kept inside the original body profile.
+    box([.012, .18, .64], [side * (widthAt(0) + .008), .38, 0], trim, 0);
+    for (let i = 0; i < 3; i++) {
+      const dash = box([.015, .105, .11], [side * (widthAt(0) + .017), .38, -.19 + i * .15], i === 1 ? stripe : accent, 0);
+      dash.rotation.x = -.35;
+    }
   }
   quad([[-widthAt(-1.78), shoulder, -1.78], [widthAt(-1.78), shoulder, -1.78],
     [widthAt(1.78), shoulder, 1.78], [-widthAt(1.78), shoulder, 1.78]], bodyPaint);
@@ -225,6 +237,8 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
   if (crawler) {
     // Wrangler TJ-inspired open tub, separate bonnet and exposed cage.
     box([1.35, .18, 1.13], [0, .64, -1.12], m.paint, .05);
+    box([.16, .008, .93], [0, .735, -1.12], stripe, 0);
+    box([.048, .009, .93], [.13, .735, -1.12], accent, 0);
     box([1.42, .23, 1.73], [0, .48, .55], m.paint);
     box([1.35, .32, .10], [0, .67, 1.63], m.paint);
     for (const side of [-1, 1]) {
@@ -251,7 +265,7 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
     for (const side of [-1, 1]) tube([[side * .60, .08, -1.85], [side * .60, .40, -1.91], [side * .36, .46, -1.91]], .035, trim);
   } else {
     // Defender 90-inspired upright two-door body, inset bonnet and alpine roof.
-    const ivory = new THREE.MeshStandardMaterial({ color: '#e5e4da', roughness: .38, side: THREE.DoubleSide });
+    const ivory = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.ivory, roughness: .62, side: THREE.DoubleSide });
     box([1.37, .15, 1.15], [0, .67, -1.10], m.paint, .025);
     const cabinX = .77; const topX = .69;
     for (const side of [-1, 1]) {
@@ -275,6 +289,8 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
     }
     tube([[-.69, 1.43, -.39], [.69, 1.43, -.39]], .025, m.paint);
     box([1.57, .14, 2.16], [0, 1.49, .59], ivory, .045);
+    box([.12, .008, 1.94], [-.10, 1.565, .59], trim, 0);
+    box([.044, .009, 1.94], [.012, 1.565, .59], accent, 0);
     box([1.50, .85, .06], [0, 1.02, 1.67], m.paint);
     box([1.24, .45, .02], [0, 1.15, 1.708], m.glass);
     box([.77, .40, .04], [0, .48, -1.80], trim);
@@ -292,7 +308,7 @@ export function createTrailWheel(spec: VehicleSpec, m: Materials) {
   const profile = [[.50,-.92],[.77,-1],[.92,-.95],[.98,-.82],[1,-.66],
     [1,.66],[.98,.82],[.92,.95],[.77,1],[.50,.92],[.50,-.92]]
     .map(([radius, width]) => new THREE.Vector2(radius * r, width * w * .5));
-  mesh(new THREE.LatheGeometry(profile, 32), m.dark).rotation.z = Math.PI / 2;
+  mesh(new THREE.LatheGeometry(profile, 24), m.dark).rotation.z = Math.PI / 2;
   const rim = r * (rally ? .63 : .54);
   const metal = m.metal;
   const barrel = mesh(new THREE.CylinderGeometry(rim, rim, w * .83, 24), metal);

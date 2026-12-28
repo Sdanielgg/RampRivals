@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useAuth } from '@/auth/auth-provider';
 import { authErrorMessage, profileRules, type CompetitionResult } from '@/auth/profile';
-import { GameUI as ui } from '@/constants/game-ui';
+import { MenuUI as ui } from '@/constants/game-ui';
 import type { GameHistory } from '@/auth/game-history';
 import { vehicles, type VehicleId } from '@/game/vehicles';
 
@@ -27,11 +27,11 @@ function AccountForm() {
     finally { setBusy(false); }
   }
   function button(label: string, action: () => void, secondary = false) {
-    return <Pressable accessibilityRole="button" disabled={busy || auth.loading || !auth.configured} onPress={action} style={[styles.button, secondary && styles.secondary, (busy || !auth.configured) && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
+    return <Pressable accessibilityRole="button" disabled={busy || auth.loading || !auth.configured} onPress={action} style={[styles.button, secondary && styles.secondary, (busy || !auth.configured) && styles.disabled]}><Text style={[styles.buttonText, secondary && styles.secondaryText]}>{label}</Text></Pressable>;
   }
   return <SafeAreaView style={styles.root}><KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      <View style={styles.heading}><Text style={styles.title}>Ramp Rivals · Conta</Text><Pressable accessibilityRole="button" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={styles.secondary}><Text style={styles.buttonText}>Voltar ao jogo</Text></Pressable></View>
+      <View style={styles.heading}><Text style={styles.title}>A minha conta</Text><Pressable accessibilityRole="button" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} style={styles.secondary}><Text style={styles.secondaryText}>Voltar ao jogo</Text></Pressable></View>
       <Text style={styles.text}>Condução livre e Desafio da Serra local estão sempre disponíveis sem conta.</Text>
       {!auth.configured && <Text style={styles.message}>A autenticação precisa de configuração Supabase. O modo local continua disponível.</Text>}
       {(auth.loading || busy || auth.profileLoading) && <ActivityIndicator accessibilityLabel="A carregar conta" color={ui.accent} />}
@@ -87,8 +87,8 @@ function AccountForm() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background }, content: { padding: 24, gap: 12, width: '100%', maxWidth: 640, alignSelf: 'center' },
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, justifyContent: 'space-between' },
-  title: { color: ui.text, fontSize: 21, fontWeight: '600' }, text: { color: ui.text, fontSize: 14, lineHeight: 21 }, label: { color: ui.muted, fontSize: 12 },
+  title: { color: ui.text, fontSize: 25, fontWeight: '900' }, text: { color: ui.text, fontSize: 14, lineHeight: 21 }, label: { color: ui.muted, fontSize: 12 },
   message: { color: ui.accent, fontSize: 14, lineHeight: 21 }, input: { minHeight: 46, borderWidth: 1, borderColor: ui.border, borderRadius: 6, padding: 12, color: ui.text, backgroundColor: ui.surface },
-  button: { minHeight: 46, padding: 12, backgroundColor: ui.accent, borderRadius: 6, alignItems: 'center', justifyContent: 'center' }, buttonText: { color: ui.ink, fontWeight: '600' },
-  secondary: { minHeight: 44, padding: 12, borderRadius: 6, backgroundColor: ui.muted, justifyContent: 'center' }, disabled: { opacity: 0.5 }, row: { flexDirection: 'row', gap: 12, alignItems: 'center' }, swatch: { width: 32, height: 32, borderRadius: 5 }, grow: { flex: 1 },
+  button: { minHeight: 46, padding: 12, backgroundColor: ui.accent, borderRadius: 6, alignItems: 'center', justifyContent: 'center' }, buttonText: { color: ui.ink, fontWeight: '800' },
+  secondary: { minHeight: 44, padding: 12, borderRadius: 6, backgroundColor: ui.raised, borderWidth: 1, borderColor: ui.border, justifyContent: 'center' }, secondaryText: { color: ui.text, fontWeight: '700' }, disabled: { opacity: 0.5 }, row: { flexDirection: 'row', gap: 12, alignItems: 'center' }, swatch: { width: 32, height: 32, borderRadius: 5 }, grow: { flex: 1 },
 });

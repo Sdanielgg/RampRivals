@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { VehicleSpec } from './vehicles';
+import { RallyLook } from './visual-theme';
 
 type Materials = Record<'paint' | 'dark' | 'metal' | 'glass' | 'lamp' | 'red', THREE.MeshStandardMaterial>;
 type Profile = number[][];
@@ -19,10 +20,11 @@ function sample(profile: Profile, z: number, column: number) {
 
 export function addGT3Body(body: THREE.Group, materials: Materials, spec: VehicleSpec) {
   const { paint, metal, lamp } = materials;
-  paint.flatShading = false; paint.roughness = 0.28; paint.metalness = 0.22;
-  const carbon = new THREE.MeshStandardMaterial({ color: '#151d22', roughness: 0.65 });
-  const glass = new THREE.MeshStandardMaterial({ color: '#12232e', roughness: 0.14, metalness: 0.3 });
-  const ivory = new THREE.MeshStandardMaterial({ color: '#f1ede0', roughness: 0.35 });
+  paint.flatShading = true; paint.roughness = .48; paint.metalness = .18;
+  const carbon = new THREE.MeshStandardMaterial({ name: 'carbon', color: RallyLook.dark, roughness: .72, flatShading: true });
+  const glass = new THREE.MeshStandardMaterial({ color: RallyLook.glass, roughness: .24, metalness: .2 });
+  const ivory = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.ivory, roughness: .62 });
+  const amber = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.amber, roughness: .7, flatShading: true });
   const tail = new THREE.MeshStandardMaterial({ color: '#ed263c', emissive: '#d11326', emissiveIntensity: 0.8, roughness: 0.3 });
   const maxWidth = (spec.track + spec.wheelWidth / 2 + 0.025) / spec.widthScale;
   // z, width fraction, shoulder height, bonnet height.
@@ -75,13 +77,13 @@ export function addGT3Body(body: THREE.Group, materials: Materials, spec: Vehicl
   function tube(name: string, points: THREE.Vector3[], radius: number, material: THREE.Material, segments = 24) {
     return add(name, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), segments, radius, 6, false), material);
   }
-  surface('GT3 continuous body shell', 144, 24, (t, v) => {
+  surface('GT3 continuous body shell', 72, 16, (t, v) => {
     const z = THREE.MathUtils.lerp(-1.88, 1.88, t); const u = v * 2 - 1;
     const x = widthAt(z) * u;
     return new THREE.Vector3(x, topAt(z, u), roundedEnd(x, z));
   }, paint);
   for (const side of [-1, 1]) {
-    surface('GT3 integrated wheel arches', 192, 4, (t, v) => {
+    surface('GT3 integrated wheel arches', 96, 4, (t, v) => {
       const z = THREE.MathUtils.lerp(-1.88, 1.88, t);
       const x = side * widthAt(z) * (1 - .01 * v);
       return new THREE.Vector3(x, THREE.MathUtils.lerp(topAt(z, 1), lowerEdge(z), v), roundedEnd(x, z));
@@ -100,9 +102,10 @@ export function addGT3Body(body: THREE.Group, materials: Materials, spec: Vehicl
   function canopy(z: number, angle: number, lift = 0) {
     return new THREE.Vector3(sample(cabin, z, 2) * Math.sin(angle), .43 + (sample(cabin, z, 1) - .43) * Math.cos(angle) + lift, z);
   }
-  surface('GT3 wraparound glazing', 48, 32, (t, v) => canopy(THREE.MathUtils.lerp(-.62, 1.09, t), (v - .5) * Math.PI), glass);
+  surface('GT3 wraparound glazing', 32, 20, (t, v) => canopy(THREE.MathUtils.lerp(-.62, 1.09, t), (v - .5) * Math.PI), glass);
   surface('GT3 curved roof', 24, 20, (t, v) => canopy(THREE.MathUtils.lerp(-.17, .52, t), (v - .5) * 1.72, .008), paint);
-  surface('GT3 roof racing stripe', 24, 4, (t, v) => canopy(THREE.MathUtils.lerp(-.17, .52, t), (v - .5) * .22, .013), ivory);
+  surface('GT3 roof racing stripe', 18, 4, (t, v) => canopy(THREE.MathUtils.lerp(-.17, .52, t), (v - .5) * .22, .013), ivory);
+  surface('GT3 accent stripe', 18, 2, (t, v) => canopy(THREE.MathUtils.lerp(-.17, .52, t), .19 + v * .075, .016), amber);
   for (const side of [-1, 1]) {
     surface('GT3 sculpted rear roof pillar', 20, 12, (t, v) => {
       const angle = THREE.MathUtils.lerp(.86, Math.PI / 2, v) * side;
@@ -117,6 +120,7 @@ export function addGT3Body(body: THREE.Group, materials: Materials, spec: Vehicl
     box(.012, .27, .43, side * (doorX + .007), .055, .06, ivory);
     box(.016, .035, .25, side * (doorX + .015), .145, .06, carbon);
     box(.016, .22, .033, side * (doorX + .015), .04, .035, carbon).rotation.x = -.38;
+    box(.016, .06, .38, side * (doorX + .018), -.12, .055, amber);
     box(.07, .035, .15, side * widthAt(.39) * .99, .28, .39, carbon);
     const seam = [[-.64,.32],[-.62,-.12],[-.47,-.23],[.51,-.23],[.65,-.14],[.65,.32]];
     tube('GT3 door shut line', seam.map(([z, y]) => new THREE.Vector3(side * widthAt(z) * .996, y, z)), .004, carbon, 28);
@@ -216,11 +220,11 @@ export function createGT3Wheel(spec: VehicleSpec, rubber: THREE.MeshStandardMate
   rubber.flatShading = false;
   const r = spec.wheelRadius; const half = spec.wheelWidth / 2; const rimRadius = r * .70;
   const profile = [[.68,-1], [.89,-1], [.975,-.88], [1,-.60], [1,.60], [.975,.88], [.89,1], [.68,1], [.68,-1]];
-  const tyreGeometry = new THREE.LatheGeometry(profile.map(([radius, width]) => new THREE.Vector2(r * radius, half * width)), 48);
+  const tyreGeometry = new THREE.LatheGeometry(profile.map(([radius, width]) => new THREE.Vector2(r * radius, half * width)), 32);
   tyreGeometry.rotateZ(Math.PI / 2);
   const tyre = new THREE.Mesh(tyreGeometry, rubber); tyre.castShadow = true; wheel.add(tyre);
-  const rimMaterial = new THREE.MeshStandardMaterial({ color: '#52636d', metalness: .65, roughness: .28 });
-  const discMaterial = new THREE.MeshStandardMaterial({ color: '#717b80', metalness: .5, roughness: .65 });
+  const rimMaterial = new THREE.MeshStandardMaterial({ name: 'metal', color: '#52636d', metalness: .65, roughness: .28 });
+  const discMaterial = new THREE.MeshStandardMaterial({ name: 'metal', color: '#717b80', metalness: .5, roughness: .65 });
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rimRadius, rimRadius, spec.wheelWidth * .85, 32, 1, true), rimMaterial);
   barrel.rotation.z = Math.PI / 2; wheel.add(barrel);
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(r * .58, r * .58, spec.wheelWidth * .58, 32), discMaterial);

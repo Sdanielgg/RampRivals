@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { GameUI as ui } from '@/constants/game-ui';
+import { MenuUI as ui } from '@/constants/game-ui';
 
 const instructions = [
   ['Condução livre', 'Explora sem limite de tempo. Escolhe um dos quatro carros, o circuito ou o terreno. A transmissão adapta-se ao percurso, sem mudanças manuais. Não há consumo nem melhorias neste modo.'],

@@ -1,10 +1,20 @@
-﻿# Ramp Rivals — Jeep low poly
+# Ramp Rivals — Corridas 3D low-poly
 
 Jogo de condução para telemóvel e navegador, feito em Expo SDK 58. Inclui uma garagem plana, uma pista de terreno difícil e um circuito de corridas para testar quatro veículos 3D, a solo ou com amigos.
 
 O estado confirmado das funcionalidades, versões instaladas e próximos passos está em [docs/implementation-plan.md](docs/implementation-plan.md). O nome apresentado é **Ramp Rivals**; os identificadores técnicos existentes, os nomes dos veículos e **Desafio da Serra** são preservados. A autenticação, os perfis e os resultados de competição usam Supabase: segue [as instruções de configuração](docs/supabase-setup.md) para aplicar a migração e configurar cliente/servidor. Sem credenciais, a condução livre e o desafio local continuam disponíveis; a validação contra um projeto Supabase real está pendente.
 
 No menu principal, abre a **Garagem** para escolher o carro. Seleciona um **Percurso** e prime **Jogar**. Podes visitar as definições ou o perfil antes de carregar a pista. Para multiplayer, abre **Lobby** e cria uma sala ou introduz o código de convite. Durante a condução, **Menu → Sair para o menu principal** fecha a cena.
+
+## Visual 3D procedural
+
+A paisagem é gerada por código em `src/game/landscape.ts`: chão triangulado, montanhas facetadas, pinheiros e vegetação com uma semente fixa. O cenário decorativo não modifica as colisões, a largura das pistas nem as alturas do terreno; o modo de gráficos reduzidos oculta essa decoração. As cores comuns estão em `src/game/visual-theme.ts`.
+
+As texturas dos materiais também são geradas por código, em `src/game/procedural-textures.ts`: asfalto granulado, terra, relva, pedra com veios, cimento, pintura, metal escovado, borracha e folhagem. São nove mapas RGBA de 128×128, repetíveis, com mipmaps e partilhados por toda a cena. As coordenadas UV definem a escala de cada padrão; nenhuma textura altera a geometria ou as colisões.
+
+Os veículos continuam a ser criados em `jeep.ts`, `trail-models.ts` e `gt3-model.ts`, usando as dimensões físicas de cada carro. A garagem usa imagens transparentes renderizadas a partir desses mesmos modelos. Para as regenerar, executa `npm run preview:vehicles`, abre http://127.0.0.1:4174, escolhe cada carro e guarda o PNG correspondente em `assets/menu/`. O estúdio funciona apenas no computador local.
+
+`npm run test:visuals` verifica a geração determinística, a margem livre junto aos percursos, o piso plano, o número de malhas e as imagens RGBA. Os testes de física e do Desafio da Serra continuam separados.
 
 ## Preparar uma demonstração com dois telemóveis
 

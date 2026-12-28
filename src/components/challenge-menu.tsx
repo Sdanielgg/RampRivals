@@ -1,9 +1,10 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { GameUI as ui } from '@/constants/game-ui';
+import { MenuUI as ui } from '@/constants/game-ui';
 import { challengeGates, challengeLength } from '@/game/challenge-course';
 import { formatRaceTime } from '@/game/challenge-run';
 import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
+import { vehiclePreviews } from './menu-garage';
 
 type Props = {
   visible: boolean; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
@@ -21,6 +22,7 @@ export default function ChallengeMenu({ visible, selected, bestByVehicle, onSele
         <View style={styles.grid}>
           {vehicleList.map(spec => <Pressable key={spec.id} accessibilityRole="radio" accessibilityLabel={`Escolher ${spec.name}`} accessibilityState={{ checked: selected === spec.id }} onPress={() => onSelect(spec.id)} style={({ pressed }) => [styles.car, selected === spec.id && styles.selected, pressed && styles.pressed]}>
             <View style={styles.row}><View style={[styles.swatch, { backgroundColor: spec.color }]} /><Text style={styles.category}>{spec.category}</Text><Text style={styles.indicator}>{selected === spec.id ? '●' : '○'}</Text></View>
+            <Image accessible={false} source={vehiclePreviews[spec.id]} resizeMode="contain" style={styles.thumbnail} />
             <Text style={styles.name}>{spec.name}</Text>
             <Text style={styles.description}>{Math.round(spec.high.forwardLimit * 3.6)} km/h · {spec.id === 'gt3' ? 'Baixo: doseia a velocidade nas rampas.' : spec.id === 'crawler' ? 'Mais altura; cuidado nas curvas.' : spec.id === 'rally' ? 'Rápido e baixo; trava nas lombas.' : 'Equilíbrio entre ritmo e obstáculos.'}</Text>
             <Text style={styles.best}>{bestByVehicle[spec.id] === undefined ? 'Ainda sem tempo nesta sessão' : `Melhor: ${formatRaceTime(bestByVehicle[spec.id]!)}`}</Text>
@@ -51,7 +53,7 @@ const styles = StyleSheet.create({
   swatch: { width: 9, height: 9, borderRadius: 2 },
   category: { color: ui.muted, fontSize: 10, flex: 1 },
   indicator: { color: ui.accent, fontSize: 16 },
-  name: { color: ui.text, fontSize: 20, fontWeight: '500' },
+  thumbnail: { width: '100%', height: 100 }, name: { color: ui.text, fontSize: 20, fontWeight: '800' },
   best: { color: ui.accent, fontSize: 11, fontVariant: ['tabular-nums'] },
   start: { minHeight: 44, padding: 12, borderRadius: 6, backgroundColor: ui.accent, alignItems: 'center', justifyContent: 'center' },
   startText: { color: ui.ink, fontSize: 13, fontWeight: '600' },

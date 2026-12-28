@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { GameUI as ui } from '@/constants/game-ui';
+import { MenuUI as ui } from '@/constants/game-ui';
 import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
 import { tournamentRules, type TournamentAction, type TournamentSnapshot } from '@/game/tournament';
 import CompetitionGarage, { type PurchaseAction } from './competition-garage';

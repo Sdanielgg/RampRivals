@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Animated, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MenuUI as ui } from '@/constants/game-ui';
 import { vehicleList, type VehicleId } from '@/game/vehicles';
 import { upgradeEffect, upgradeKinds, upgradeRules, type UpgradeLevels } from '@/game/upgrades';
 
@@ -50,10 +51,9 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
 
   return <Modal visible animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
     <SafeAreaView style={styles.root}>
-      <Image accessible={false} source={require('../../assets/menu/mountains.png')} resizeMode="stretch" style={styles.background}/>
       <View style={styles.header}>
         <View>
-          <Text accessibilityRole="header" style={styles.title}>GARAGEM</Text>
+          <Text style={styles.eyebrow}>RAMP RIVALS / VEÍCULOS</Text><Text accessibilityRole="header" style={styles.title}>Garagem</Text>
           <Text style={styles.wallet}>Saldo: {balance ?? '—'} moedas</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={onClose} style={styles.done}><Text style={styles.doneText}>Concluir</Text></Pressable>
@@ -61,6 +61,7 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
       <View style={[styles.content, portrait && styles.contentPortrait]}>
         <View style={[styles.vehicleArea, portrait && styles.vehicleAreaPortrait]} onLayout={e => setWidth(e.nativeEvent.layout.width)} {...pan.panHandlers}>
           <View style={styles.stage}>
+            <Image accessible={false} source={require('../../assets/menu/mountains.png')} resizeMode="cover" style={styles.background}/>
             {width > 0 && [-1, 0, 1].map(step => <Animated.View key={step} pointerEvents="none"
               style={[StyleSheet.absoluteFill, { left: step * width, right: undefined, width, transform: [{ translateX: offset }] }]}>
               <Image accessible={false} source={vehiclePreviews[vehicleAt(step).id]} resizeMode="contain" style={styles.vehicleImage}/>
@@ -70,7 +71,7 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
             <Pressable accessibilityRole="button" accessibilityLabel="Carro anterior" onPress={() => settle(-1)} style={styles.arrow}><Text style={styles.glyph}>‹</Text></Pressable>
             <View style={styles.caption}>
               <Text accessibilityLiveRegion="polite" style={styles.name}>{vehicleAt(0).name}</Text>
-              <Text style={styles.swipeHint}>Arrasta para mudar · {index + 1}/{vehicleList.length}</Text>
+              <Text style={styles.swipeHint}>{vehicleAt(0).category} · {Math.round(vehicleAt(0).high.forwardLimit * 3.6)} km/h</Text><Text style={styles.swipeHint}>Arrasta para mudar · {index + 1}/{vehicleList.length}</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Carro seguinte" onPress={() => settle(1)} style={styles.arrow}><Text style={styles.glyph}>›</Text></Pressable>
           </View>
@@ -108,7 +109,7 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
               </View>
             </View>;
           })}
-          <Text style={styles.help}>As melhorias são compradas na garagem das competições online e aplicam-se à próxima ronda.</Text>
+          <Text style={styles.help}>{vehicleAt(0).benefit}</Text><Text style={styles.help}>{vehicleAt(0).tradeoff}</Text><Text style={styles.help}>As melhorias são compradas na garagem das competições online e aplicam-se à próxima ronda.</Text>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -118,41 +119,41 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
 const styles = StyleSheet.create({
   catalog: { gap: 10, paddingHorizontal: 4, paddingBottom: 16 },
   catalogCompact: { gap: 8 },
-  help: { color: '#30343a', fontSize: 12, lineHeight: 18, paddingHorizontal: 4 },
-  upgrade: { backgroundColor: '#f8f9fa', borderLeftWidth: 4, borderColor: '#ffd129', padding: 12, gap: 7, borderRadius: 8 },
+  help: { color: ui.muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 4 },
+  upgrade: { backgroundColor: ui.raised, borderLeftWidth: 4, borderColor: ui.accent, padding: 12, gap: 7, borderRadius: 3 },
   upgradeHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
-  upgradeName: { color: '#202125', fontSize: 17, fontWeight: '800' },
-  levelText: { color: '#666b73', fontSize: 12, fontWeight: '900' },
+  upgradeName: { color: ui.text, fontSize: 17, fontWeight: '800' },
+  levelText: { color: ui.muted, fontSize: 12, fontWeight: '900' },
   levelBar: { height: 10, flexDirection: 'row', gap: 6 },
-  levelSegment: { flex: 1, height: '100%', borderRadius: 5, backgroundColor: '#ffd129', borderWidth: 1, borderColor: '#c99800' },
-  levelSegmentEmpty: { backgroundColor: '#d9dde3', borderColor: '#c0c4cc' },
+  levelSegment: { flex: 1, height: '100%', borderRadius: 5, backgroundColor: ui.accent, borderWidth: 1, borderColor: '#c99800' },
+  levelSegmentEmpty: { backgroundColor: ui.surface, borderColor: ui.border },
   nextLevelRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   nextLevelCopy: { flex: 1 },
-  nextLevelLabel: { color: '#666b73', fontSize: 9, lineHeight: 12, fontWeight: '900', letterSpacing: 0.8 },
-  effect: { flex: 1, color: '#30343a', fontSize: 12, lineHeight: 16, marginTop: 2 },
-  price: { color: '#202125', fontWeight: '900', fontSize: 12, backgroundColor: '#ffd129', borderRadius: 6, paddingHorizontal: 9, paddingVertical: 7 },
-  root: { flex: 1, backgroundColor: '#dee1e7' },
+  nextLevelLabel: { color: ui.muted, fontSize: 9, lineHeight: 12, fontWeight: '900', letterSpacing: 0.8 },
+  effect: { flex: 1, color: ui.muted, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  price: { color: ui.ink, fontWeight: '900', fontSize: 12, backgroundColor: ui.accent, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 7 },
+  root: { flex: 1, backgroundColor: ui.background },
   background: { position: 'absolute', width: '100%', height: '100%' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 },
-  title: { color: '#202125', fontWeight: '900', fontSize: 26 },
-  wallet: { color: '#555a62', fontSize: 12, fontWeight: '700', marginTop: 2 },
-  done: { minHeight: 46, paddingHorizontal: 20, justifyContent: 'center', backgroundColor: '#ffd129', borderRadius: 6 },
-  doneText: { color: '#202125', fontWeight: '800' },
+  eyebrow: { color: ui.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }, title: { color: ui.text, fontWeight: '900', fontSize: 26 },
+  wallet: { color: ui.muted, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  done: { minHeight: 46, paddingHorizontal: 20, justifyContent: 'center', backgroundColor: ui.accent, borderRadius: 6 },
+  doneText: { color: ui.ink, fontWeight: '800' },
   content: { flex: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingBottom: 10 },
   contentPortrait: { flexDirection: 'column', gap: 8 },
   vehicleArea: { flex: 1.15, minWidth: 0 },
-  vehicleAreaPortrait: { flex: 0.9, minHeight: 210 },
-  stage: { flex: 1, overflow: 'hidden', ...{ touchAction: 'none' } },
+  vehicleAreaPortrait: { flex: 0.9, minHeight: 180 },
+  stage: { flex: 1, minHeight: 100, borderRadius: 4, overflow: 'hidden', ...{ touchAction: 'none' } },
   vehicleImage: { width: '100%', height: '100%', resizeMode: 'contain' },
-  upgrades: { flex: 0.85, maxWidth: 420, backgroundColor: '#edf0f3', borderRadius: 10, padding: 12 },
+  upgrades: { flex: 0.85, maxWidth: 420, backgroundColor: ui.surface, borderRadius: 4, padding: 12 },
   upgradesPortrait: { flex: 1.1, maxWidth: '100%', width: '100%' },
   upgradesHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, paddingBottom: 2 },
-  upgradesTitle: { color: '#202125', fontSize: 20, fontWeight: '900' },
-  sectionHint: { color: '#666b73', fontSize: 11, fontWeight: '700' },
+  upgradesTitle: { color: ui.text, fontSize: 20, fontWeight: '900' },
+  sectionHint: { color: ui.muted, fontSize: 11, fontWeight: '700' },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 8 },
   caption: { alignItems: 'center', flexShrink: 1 },
-  name: { color: '#202125', fontSize: 24, fontWeight: '900', textAlign: 'center' },
-  swipeHint: { color: '#60656e', fontSize: 11, textAlign: 'center', marginTop: 2 },
-  arrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: '#202125', borderRadius: 6 },
-  glyph: { color: '#ffd129', fontSize: 30, fontWeight: '800' },
+  name: { color: ui.text, fontSize: 24, fontWeight: '900', textAlign: 'center' },
+  swipeHint: { color: ui.muted, fontSize: 11, textAlign: 'center', marginTop: 2 },
+  arrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: ui.raised, borderRadius: 6 },
+  glyph: { color: ui.accent, fontSize: 30, fontWeight: '800' },
 });

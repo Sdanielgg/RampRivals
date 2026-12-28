@@ -17,6 +17,9 @@ import { createCircuitMarkers } from './circuit-race-scene';
 import { createEconomyScene } from './economy-scene';
 import { economyHeightAt } from './economy-course';
 import { graphicQuality } from './interface-config';
+import { createLandscape } from './landscape';
+import { RallyLook } from './visual-theme';
+import { createProceduralTextures, textureMesh } from './procedural-textures';
 
 const sessionBestTimes: Partial<Record<VehicleId, number>> = {};
 
@@ -33,40 +36,50 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight, false);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.setClearColor('#c8d7ce');
+  renderer.setClearColor(RallyLook.sky);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
-  scene.add(createRaceTrack());
+  const textures = createProceduralTextures();
+  scene.add(createRaceTrack(textures));
   let challengeScene: ReturnType<typeof createChallengeScene> | null = null;
   const challenge = createChallengeRun(sessionBestTimes);
   let circuitMarkers: ReturnType<typeof createCircuitMarkers> | null = null;
   let economyScene: ReturnType<typeof createEconomyScene> | null = null;
-  scene.fog = new THREE.Fog('#c8d7ce', 65, 180);
+  const fog = new THREE.Fog(RallyLook.sky, 88, 245); scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(46, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
-  scene.add(new THREE.HemisphereLight('#fff7dc', '#677f67', 2.4));
-  const sun = new THREE.DirectionalLight('#fff1cf', 3);
+  scene.add(new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8));
+  const sun = new THREE.DirectionalLight('#fff0cb', 2.35);
   sun.position.set(-16, 25, -12); sun.castShadow = true;
   sun.shadow.mapSize.set(graphicQuality.shadowMapSize, graphicQuality.shadowMapSize);
   Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 0.5, far: 70 });
   sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(worldBoundary * 2 + 20, worldBoundary * 2 + 20), new THREE.MeshStandardMaterial({ color: '#a6ae85', roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-  const pad = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), new THREE.MeshStandardMaterial({ color: '#c1bb9e', roughness: 1 }));
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), new THREE.MeshStandardMaterial({ color: '#b7b3a5', roughness: 1 }));
+  textureMesh(pad, textures, 'concrete', 4);
   pad.rotation.x = -Math.PI / 2; pad.position.y = 0.008; pad.receiveShadow = true; scene.add(pad);
   const grid = new THREE.GridHelper(42, 14, '#b1ad92', '#b1ad92');
   const decoration = new THREE.Group(); scene.add(decoration);
+  const landscape = createLandscape(worldBoundary + 10, textures);
+  scene.add(landscape.ground); decoration.add(landscape.scenery);
   grid.position.y = 0.014;
   (grid.material as THREE.Material).transparent = true;
   (grid.material as THREE.Material).opacity = 0.32; decoration.add(grid);
   // The triangle diagonal matches Cannon's Heightfield, including uneven cells.
   const positions: number[] = []; const colors: number[] = []; const indices: number[] = [];
-  const earth = new THREE.Color('#a18b64'); const rock = new THREE.Color('#797e70');
+  const earth = new THREE.Color('#a9926b'); const rock = new THREE.Color('#77877b');
+  const moss = new THREE.Color('#75865b');
   const vertexColor = new THREE.Color();
   for (let x = 0; x < trail.columns; x++) {
     for (let z = 0; z < trail.rows; z++) {
       const height = terrainHeights[x][z];
       positions.push(trail.x + x * trail.cellSize, height + 0.006, trail.z - z * trail.cellSize);
-      vertexColor.copy(earth).lerp(rock, Math.min(1, height / 7));
+      const worldX = trail.x + x * trail.cellSize;
+      const worldZ = trail.z - z * trail.cellSize;
+      const edge = THREE.MathUtils.smoothstep(Math.abs(worldX + 35), 4, 17);
+      vertexColor.copy(earth).lerp(moss, edge * .85).lerp(rock, Math.min(1, height / 8) * .75);
+      const track = Math.exp(-((Math.abs(worldX + 35) - 1.7) ** 2) / .95);
+      vertexColor.multiplyScalar(.94 + .06 * Math.sin(worldX * .9 + worldZ * .4) - track * .13);
       colors.push(vertexColor.r, vertexColor.g, vertexColor.b);
       if (x < trail.columns - 1 && z < trail.rows - 1) {
         const a = x * trail.rows + z; const b = a + trail.rows;
@@ -79,6 +92,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   terrainGeometry.setIndex(indices); terrainGeometry.computeVertexNormals();
   const terrainMesh = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+  textureMesh(terrainMesh, textures, 'dirt', 3.6, 'ground');
   terrainMesh.castShadow = true; terrainMesh.receiveShadow = true; scene.add(terrainMesh);
   // Flags mark the entrance and each challenge without invisible collision walls.
   const poleGeometry = new THREE.CylinderGeometry(0.045, 0.045, 2.5, 5);
@@ -94,7 +108,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   }
   const border = new THREE.Mesh(new THREE.RingGeometry(23, 23.12, 64), new THREE.MeshBasicMaterial({ color: '#e5dfc0', side: THREE.DoubleSide }));
   border.rotation.x = -Math.PI / 2; border.position.y = 0.02; decoration.add(border);
-  let jeep = createJeep(vehicles[initialVehicle]); scene.add(jeep.body, ...jeep.wheels);
+  let jeep = createJeep(vehicles[initialVehicle], textures); scene.add(jeep.body, ...jeep.wheels);
   let physics = createPhysics(initialVehicle);
   let visualVehicle = initialVehicle;
   let preferredColor: string | null = null;
@@ -180,7 +194,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (to.revision !== player.revision || to.vehicleId !== player.vehicleId) { from = player; to = player; }
       if (player.id === onlineSession) {
         if (visualVehicle !== player.vehicleId) {
-          removeModel(jeep); jeep = createJeep(vehicles[player.vehicleId]); visualVehicle = player.vehicleId;
+          removeModel(jeep); jeep = createJeep(vehicles[player.vehicleId], textures); visualVehicle = player.vehicleId;
           scene.add(jeep.body, ...jeep.wheels);
         }
         if (ownRevision !== player.revision) { snapCamera = true; ownRevision = player.revision; }
@@ -206,7 +220,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         let entry = remoteModels.get(player.id);
         if (entry && entry.vehicleId !== player.vehicleId) { removeModel(entry.model); remoteModels.delete(player.id); entry = undefined; }
         if (!entry) {
-          entry = { model: createJeep(vehicles[player.vehicleId]), vehicleId: player.vehicleId };
+          entry = { model: createJeep(vehicles[player.vehicleId], textures), vehicleId: player.vehicleId };
           remoteModels.set(player.id, entry); scene.add(entry.model.body, ...entry.model.wheels);
         }
         updateModel(entry.model, from, to, alpha);
@@ -267,7 +281,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     target.copy(jeep.body.position); target.y += 0.5;
     if (cameraMode !== 2) {
       cameraForward.set(0, 0, -1).applyAxisAngle(cameraUp, cameraHeading);
-      const lookAhead = THREE.MathUtils.clamp(telemetry.speed / 55, 0, 1.2);
+      // Aim further up the driving line so the new landscape and upcoming turns are visible.
+      const lookAhead = (tunnelCamera ? 0 : cameraMode === 0 ? 4.2 : 2.1)
+        + THREE.MathUtils.clamp(telemetry.speed / 55, 0, 1.2);
       target.addScaledVector(cameraForward, lookAhead);
     }
     camera.lookAt(target); snapCamera = false;
@@ -287,6 +303,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
       decoration.visible = !reduced;
+      fog.near = reduced ? 65 : 88; fog.far = reduced ? 165 : 245;
       camera.far = reduced ? graphicQuality.reducedFar : graphicQuality.normalFar; camera.updateProjectionMatrix();
       if (reduced && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     },
@@ -298,7 +315,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       const oldObjects = [jeep.body, ...jeep.wheels];
       scene.remove(...oldObjects); disposeObjects(oldObjects);
       physics.dispose();
-      jeep = createJeep(vehicles[id]); physics = createPhysics(id);
+      jeep = createJeep(vehicles[id], textures); physics = createPhysics(id);
       visualVehicle = id;
       scene.add(jeep.body, ...jeep.wheels);
       if (location === 'trail') physics.startTrail();
@@ -308,7 +325,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     setNetworkSnapshot(snapshot: RoomSnapshot, sessionId: string) {
       if (onlineSession === sessionId && snapshots.length && snapshot.tick <= snapshots[snapshots.length - 1].state.tick) return;
       const round = snapshot.tournament;
-      if (snapshot.economy && !economyScene) { economyScene = createEconomyScene(); scene.add(economyScene.group); }
+      if (snapshot.economy && !economyScene) { economyScene = createEconomyScene(textures); scene.add(economyScene.group); }
       if (round && !circuitMarkers) { circuitMarkers = createCircuitMarkers(); scene.add(circuitMarkers.group); }
       if (economyScene) {
         economyScene.group.visible = !!snapshot.economy && (round?.phase === 'race' || round?.phase === 'countdown' || round?.phase === 'results');
@@ -346,7 +363,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (onlineSession) return;
       this.setVehicle(id, 'garage'); physics.dispose(); physics = createPhysics(id, undefined, true);
       physics.reset(challengeSpawn); frameInfo.challenge = challenge.start(id);
-      challengeScene = createChallengeScene(); scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
+      challengeScene = createChallengeScene(textures); scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
       snapCamera = true; orbit.cancel();
       return challenge.status();
     },
@@ -370,7 +387,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
-      renderer.dispose(); physics.dispose();
+      textures.dispose(); renderer.dispose(); physics.dispose();
     },
   };
 }

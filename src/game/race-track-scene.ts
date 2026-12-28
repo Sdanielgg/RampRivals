@@ -1,33 +1,46 @@
 import * as THREE from 'three';
 import { raceBarriers, raceSamples, raceSpawn, raceTrack } from './race-track';
 import { batchModel } from './trail-models';
+import { RallyLook, seededRandom } from './visual-theme';
+import { blockLabel } from './block-label';
+import { textureMesh, type ProceduralTextures } from './procedural-textures';
 
-export function createRaceTrack() {
+export function createRaceTrack(textures?: ProceduralTextures) {
   const group = new THREE.Group(); group.name = 'Circuito da Serra';
-  const asphalt = new THREE.MeshStandardMaterial({ color: '#454b4b', roughness: 0.95 });
-  const white = new THREE.MeshStandardMaterial({ color: '#f2eddb', roughness: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#263535', roughness: 0.8 });
+  const asphalt = new THREE.MeshStandardMaterial({ color: RallyLook.asphalt, roughness: 0.95 });
+  const white = new THREE.MeshStandardMaterial({ color: RallyLook.ivory, roughness: 0.8 });
+  const dark = new THREE.MeshStandardMaterial({ color: RallyLook.steel, roughness: 0.8 });
   const markings = new THREE.Group(); markings.name = 'Marcações agrupadas'; group.add(markings);
-  function ribbon(from: number, to: number, y: number, material: THREE.Material, striped = false) {
+  function ribbon(from: number, to: number, y: number, material: THREE.Material, striped = false, tinted = false) {
     const positions: number[] = []; const indices: number[] = []; const colors: number[] = [];
-    const red = new THREE.Color('#bb4c3d'); const pale = new THREE.Color('#f2eddb');
+    const red = new THREE.Color(RallyLook.rust); const pale = new THREE.Color(RallyLook.ivory);
+    const random = seededRandom(42); const shade = new THREE.Color();
     for (let i = 0; i < raceSamples.length; i++) {
       const a = raceSamples[i]; const b = raceSamples[(i + 1) % raceSamples.length];
       const base = positions.length / 3;
+      shade.set(RallyLook.asphalt).multiplyScalar(.96 + random() * .08);
       for (const [point, offset] of [[a, from], [a, to], [b, from], [b, to]] as const) {
         positions.push(point.x + point.nx * offset, y, point.z + point.nz * offset);
-        const color = Math.floor(i / 2) % 2 === 0 ? red : pale; colors.push(color.r, color.g, color.b);
+        const color = tinted ? shade : Math.floor(i / 2) % 2 === 0 ? red : pale; colors.push(color.r, color.g, color.b);
       }
       indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices);
-    if (striped) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    if (striped || tinted) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, material); mesh.receiveShadow = true; group.add(mesh);
+    const mesh = new THREE.Mesh(geometry, material);
+    if (textures && (striped || tinted || material === gravel)) {
+      textureMesh(mesh, textures, tinted ? 'asphalt' : striped ? 'concrete' : 'dirt', tinted ? 3.2 : 1.8, 'ground');
+    }
+    mesh.receiveShadow = true; group.add(mesh);
   }
   const half = raceTrack.width / 2;
-  ribbon(-half, half, 0.012, asphalt);
+  const gravel = new THREE.MeshStandardMaterial({ color: RallyLook.gravel, roughness: 1, side: THREE.DoubleSide });
+  ribbon(-raceTrack.barrierOffset - .5, -half, .009, gravel);
+  ribbon(half, raceTrack.barrierOffset + .5, .009, gravel);
+  const tarmac = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .96 });
+  ribbon(-half, half, .012, tarmac, false, true);
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
   ribbon(-half - raceTrack.kerbWidth, -half, 0.016, kerb, true);
   ribbon(half, half + raceTrack.kerbWidth, 0.016, kerb, true);
@@ -55,16 +68,18 @@ export function createRaceTrack() {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    if (textures && name === 'Barreiras do circuito') textureMesh(mesh, textures, 'concrete', 1.5);
     mesh.name = name; mesh.receiveShadow = true; group.add(mesh); return mesh;
   }
   coloredBoxes('Barreiras do circuito', raceBarriers.map((rail, i) => ({
     x: rail.x, y: rail.height / 2, z: rail.z, w: rail.width, h: rail.height, d: rail.length, yaw: rail.yaw,
-    color: Math.floor(i / 6) % 2 === 0 ? '#ddd7c5' : '#b65345',
+    color: Math.floor(i / 6) % 2 === 0 ? RallyLook.ivory : RallyLook.rust,
   }))).castShadow = true;
 
   function box(w: number, h: number, d: number, x: number, y: number, z: number, material = white) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z); mesh.receiveShadow = true;
+    if (textures && material === asphalt) textureMesh(mesh, textures, 'asphalt', 3.2, 'ground');
     (material === white ? markings : group).add(mesh); return mesh;
   }
   // A level access road meets the opening in the outer rail.
@@ -82,9 +97,15 @@ export function createRaceTrack() {
     for (const side of [-1, 1]) box(0.12, 0.004, 4.4, spawn.x + side * 1.4, 0.022, spawn.z);
   }
   for (const side of [-1, 1]) box(0.3, 5, 0.3, finish.x + side * 9, 2.5, finish.z, dark).castShadow = true;
-  const yellow = new THREE.MeshStandardMaterial({ color: '#e6bd6a', roughness: 0.7 });
-  box(18.3, 0.65, 0.4, finish.x, 5, finish.z, dark).castShadow = true;
-  box(5, 0.36, 0.44, finish.x, 5, finish.z, yellow);
+  const yellow = new THREE.MeshStandardMaterial({ color: RallyLook.amber, roughness: 0.7 });
+  box(18.3, .72, .4, finish.x, 5, finish.z, dark).castShadow = true;
+  for (const side of [-1, 1]) {
+    box(2.6, .12, .48, finish.x + side * 6.4, 4.77, finish.z, yellow);
+    box(.32, 1.15, .32, finish.x + side * 9, 3.78, finish.z, yellow);
+    const sign = blockLabel('RAMP RIVALS', .085);
+    sign.position.set(finish.x, 5, finish.z + side * .23);
+    sign.rotation.y = side < 0 ? Math.PI : 0; group.add(sign);
+  }
 
   // Direction arrows make the intended racing line easy to follow.
   const arrowGeometry = new THREE.BufferGeometry();

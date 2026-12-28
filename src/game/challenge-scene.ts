@@ -1,23 +1,31 @@
 import * as THREE from 'three';
 import { batchModel } from './trail-models';
+import { RallyLook, seededRandom } from './visual-theme';
+import { projectUV, textureMesh, type ProceduralTextures } from './procedural-textures';
 import { challengeBlocks, challengeGates, challengeHalfWidthAt, challengeHeightAt, challengeRacingLine, challengeRails, challengeSamples, challengeTunnel } from './challenge-course';
 
-export function createChallengeScene() {
+export function createChallengeScene(textures?: ProceduralTextures) {
   const group = new THREE.Group(); group.name = 'Desafio da Serra'; group.visible = false;
   const scenery = new THREE.Group(); group.add(scenery);
   const asphalt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide });
-  const pale = new THREE.MeshStandardMaterial({ color: '#e5e2d4', roughness: .85 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#273235', roughness: .9 });
-  const amber = new THREE.MeshStandardMaterial({ color: '#edb45b', roughness: .7 });
-  const red = new THREE.MeshStandardMaterial({ color: '#be5241', roughness: .9 });
+  const pale = new THREE.MeshStandardMaterial({ color: RallyLook.ivory, roughness: .85 });
+  const dark = new THREE.MeshStandardMaterial({ color: RallyLook.steel, roughness: .9 });
+  const amber = new THREE.MeshStandardMaterial({ color: RallyLook.amber, roughness: .7 });
+  const red = new THREE.MeshStandardMaterial({ color: RallyLook.rust, roughness: .9 });
   const positions: number[] = []; const colors: number[] = []; const indices: number[] = [];
+  const random = seededRandom(75);
   for (let i = 0; i <= challengeSamples.length; i++) {
     const p = challengeSamples[i % challengeSamples.length];
-    const color = new THREE.Color(i >= 346 && i <= 596 ? '#94765a' : '#454c4d');
+    const isDirt = i >= 346 && i <= 596;
+    const color = new THREE.Color(isDirt ? '#aa8c65' : RallyLook.asphalt).multiplyScalar(.97 + random() * .06);
     for (let col = 0; col <= 14; col++) {
       const offset = (col - 7) / 7 * challengeHalfWidthAt(p);
       const x = p.x + p.nx * offset; const z = p.z + p.nz * offset;
-      positions.push(x, challengeHeightAt(x, z) + .025, z); colors.push(color.r, color.g, color.b);
+      positions.push(x, challengeHeightAt(x, z) + .025, z);
+      const shade = color.clone();
+      if (col === 0 || col === 14) shade.lerp(new THREE.Color(RallyLook.gravel), .5);
+      if (isDirt && (col === 5 || col === 9)) shade.multiplyScalar(.9);
+      colors.push(shade.r, shade.g, shade.b);
       if (i < challengeSamples.length && col < 14) {
         const a = i * 15 + col; const b = a + 15; indices.push(a, a + 1, b, a + 1, b + 1, b);
       }
@@ -26,7 +34,19 @@ export function createChallengeScene() {
   const roadGeometry = new THREE.BufferGeometry(); roadGeometry.setIndex(indices);
   roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   roadGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); roadGeometry.computeVertexNormals();
-  const road = new THREE.Mesh(roadGeometry, asphalt); road.receiveShadow = true; group.add(road);
+  const dirt = asphalt.clone();
+  if (textures) {
+    projectUV(roadGeometry, 3.2, 'ground');
+    asphalt.map = textures.get('asphalt'); dirt.map = textures.get('dirt');
+    // Each course sample contributes 14 quads (84 indices). Existing heights and layout are unchanged.
+    const dirtStart = 346 * 84; const dirtEnd = 596 * 84;
+    roadGeometry.addGroup(0, dirtStart, 0);
+    roadGeometry.addGroup(dirtStart, dirtEnd - dirtStart, 1);
+    roadGeometry.addGroup(dirtEnd, indices.length - dirtEnd, 0);
+  }
+  const road = new THREE.Mesh(roadGeometry, textures ? [asphalt, dirt] : asphalt);
+  if (!textures) dirt.dispose();
+  road.receiveShadow = true; group.add(road);
   function box(parent: THREE.Group, size: [number, number, number], position: [number, number, number], material: THREE.Material, yaw = 0) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material); mesh.position.set(...position); mesh.rotation.y = yaw;
     mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
@@ -39,7 +59,7 @@ export function createChallengeScene() {
     for (const x of [-2, 0, 2]) box(scenery, [.65, .13, block.depth + .015], [block.x + x, .48, block.z], pale);
   }
   // Ground arrows show the route, including the open side of each slalom block.
-  const arrowMaterial = new THREE.MeshStandardMaterial({ color: '#e8dfc2', side: THREE.DoubleSide });
+  const arrowMaterial = new THREE.MeshStandardMaterial({ color: RallyLook.ivory, side: THREE.DoubleSide });
   for (let i = 8; i < challengeSamples.length; i += 9) {
     const p = challengeRacingLine[i]; const next = challengeRacingLine[(i + 3) % challengeRacingLine.length]; const arrow = new THREE.Shape();
     arrow.moveTo(-.55, -.8); arrow.lineTo(0, .65); arrow.lineTo(.55, -.8); arrow.closePath();
@@ -66,6 +86,11 @@ export function createChallengeScene() {
     box(scenery, [.25,1.1,.3], [-200+side*2.9,.55,z], dark);
   }
   batchModel(scenery);
+  if (textures) scenery.traverse(object => {
+    if (object instanceof THREE.Mesh && (object.material === pale || object.material === dark || object.material === red)) {
+      textureMesh(object, textures, 'concrete', 1.6);
+    }
+  });
   const gateMaterials = challengeGates.map((gate, index) => {
     const frame = new THREE.Group(); frame.position.set(gate.x, challengeHeightAt(gate.x, gate.z), gate.z);
     frame.rotation.y = Math.atan2(gate.dx, gate.dz); group.add(frame);

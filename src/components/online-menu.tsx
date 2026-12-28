@@ -1,4 +1,4 @@
-import { GameUI as ui } from '@/constants/game-ui';
+import { MenuUI as ui } from '@/constants/game-ui';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';

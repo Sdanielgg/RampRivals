@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { GameUI as ui } from '@/constants/game-ui';
+import { MenuUI as ui } from '@/constants/game-ui';
 import { upgradeEffect, upgradeRules, type GarageSnapshot, type GarageOffer, type UpgradeKind } from '@/game/upgrades';
 import { vehicles } from '@/game/vehicles';
 

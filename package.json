@@ -62,6 +62,8 @@
     "test:physics": "node scripts/check-physics.cjs",
     "test:controls": "node scripts/check-controls.cjs",
     "test:interface": "node scripts/check-interface.cjs",
+    "test:visuals": "node scripts/check-visuals.cjs",
+    "preview:vehicles": "node scripts/preview-vehicles.cjs",
     "test:reconnection": "npm run server:build && node scripts/check-reconnection.cjs",
     "test:challenge": "node scripts/check-challenge.cjs",
     "test:auth": "npm run server:build && node scripts/check-auth.cjs",

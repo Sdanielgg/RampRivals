@@ -2,23 +2,24 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MenuUI as ui } from '@/constants/game-ui';
 import { challengeGates, challengeLength } from '@/game/challenge-course';
-import { formatRaceTime } from '@/game/challenge-run';
+import { formatRaceTime, type LocalCourseId } from '@/game/challenge-run';
+import { stuntCourse, stuntLength, stuntGates } from '@/game/stunt-course';
 import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
 import { vehiclePreviews } from './menu-garage';
 
 type Props = {
-  visible: boolean; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
+  visible: boolean; courseId?: LocalCourseId; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
   onSelect: (id: VehicleId) => void; onStart: (id: VehicleId) => void; onClose: () => void;
 };
-export default function ChallengeMenu({ visible, selected, bestByVehicle, onSelect, onStart, onClose }: Props) {
+export default function ChallengeMenu({ visible, courseId = 'challenge', selected, bestByVehicle, onSelect, onStart, onClose }: Props) {
   return <Modal visible={visible} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={onClose}>
     <SafeAreaView style={styles.backdrop}><View style={styles.panel}>
       <View style={styles.header}><View style={styles.heading}>
-        <Text style={styles.eyebrow}>DESAFIO DA SERRA / A SOLO</Text><Text accessibilityRole="header" style={styles.title}>Escolhe o teu carro.</Text>
-        <Text style={styles.description}>{Math.round(challengeLength)} m · {challengeGates.length} checkpoints · tempos por veículo</Text>
+        <Text style={styles.eyebrow}>{courseId === 'stunt' ? 'ROTA DOS CUMES / A SOLO' : 'DESAFIO DA SERRA / A SOLO'}</Text><Text accessibilityRole="header" style={styles.title}>Escolhe o teu carro.</Text>
+        <Text style={styles.description}>{courseId === 'stunt' ? `${(stuntLength/1000).toFixed(2)} km · ${stuntCourse.laps} voltas · ${stuntGates.length} checkpoints por volta` : `${Math.round(challengeLength)} m · ${challengeGates.length} checkpoints · tempos por veículo`}</Text>
       </View><Pressable accessibilityRole="button" onPress={onClose} style={styles.close}><Text style={styles.text}>Fechar</Text></Pressable></View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.description}>Chicane, túnel, ponte estreita, lombas, slalom e duas rampas. Os quatro carros podem completar a mesma volta; trava antes das zonas técnicas.</Text>
+        <Text style={styles.description}>{courseId === 'stunt' ? 'Seis rampas, dois montes e retas largas por volta. Acelera para os saltos e usa Q/E ou os botões de flip para rodares no ar.' : 'Chicane, túnel, ponte estreita, lombas, slalom e duas rampas. Os quatro carros podem completar a mesma volta; trava antes das zonas técnicas.'}</Text>
         <View style={styles.grid}>
           {vehicleList.map(spec => <Pressable key={spec.id} accessibilityRole="radio" accessibilityLabel={`Escolher ${spec.name}`} accessibilityState={{ checked: selected === spec.id }} onPress={() => onSelect(spec.id)} style={({ pressed }) => [styles.car, selected === spec.id && styles.selected, pressed && styles.pressed]}>
             <View style={styles.row}><View style={[styles.swatch, { backgroundColor: spec.color }]} /><Text style={styles.category}>{spec.category}</Text><Text style={styles.indicator}>{selected === spec.id ? '●' : '○'}</Text></View>

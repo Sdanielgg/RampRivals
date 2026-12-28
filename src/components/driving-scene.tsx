@@ -7,7 +7,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GameUI as ui } from '@/constants/game-ui';
 import { Controls, controlKeys, emptyControls, type Gearing } from '@/game/physics';
 import { createScene } from '@/game/scene';
-import { createChallengeRun } from '@/game/challenge-run';
+import { createChallengeRun, type LocalCourseId } from '@/game/challenge-run';
 import { ChallengeHud, ChallengeOverlay } from './challenge-hud';
 import ChallengeMenu from './challenge-menu';
 import { createTouchControls } from '@/game/touch-controls';
@@ -32,7 +32,7 @@ type Scene = ReturnType<typeof createScene>;
 type ControlKey = keyof Controls;
 
 export default function DrivingScene({ initialCar = 'jeep', course = 'garage', connection }: {
-  initialCar?: VehicleId; course?: TestLocation | 'challenge';
+  initialCar?: VehicleId; course?: TestLocation | LocalCourseId;
   connection?: { room: import('colyseus.js').Room; client: import('colyseus.js').Client; onAdopt: () => void };
 }) {
   const auth = useAuth();
@@ -56,6 +56,9 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   const [challengeMenuOpen, setChallengeMenuOpen] = useState(false);
   const challengeMenuVisible = useRef(false);
   const [challengeVehicle, setChallengeVehicle] = useState<VehicleId>('jeep');
+  const [challengeMenuCourse, setChallengeMenuCourse] = useState<LocalCourseId>(course === 'stunt' ? 'stunt' : 'challenge');
+  const [challengeMenuBest, setChallengeMenuBest] = useState<Partial<Record<VehicleId, number>>>({});
+  const challengeCourseRef = useRef<LocalCourseId>(course === 'stunt' ? 'stunt' : 'challenge');
   const { updateSound, unlockSound: unlockEngine, releaseSound, silenceSound: silenceEngine } = useEngineSounds(muted);
   const { updateHorn, silenceHorn, unlockHorn } = useHornSounds(muted);
   const unlockSound = useCallback(() => { unlockEngine(); unlockHorn(); }, [unlockEngine, unlockHorn]);
@@ -88,7 +91,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   const [camera, setCamera] = useState(0);
   const selectedVehicle = useRef<VehicleId>(initialCar);
   const [vehicleId, setVehicleId] = useState<VehicleId>(initialCar);
-  const [location, setLocation] = useState<TestLocation>(course === 'challenge' ? 'garage' : course);
+  const [location, setLocation] = useState<TestLocation>(course === 'challenge' || course === 'stunt' ? 'garage' : course);
   const resetLocation = useRef<TestLocation>(course === 'race' ? 'race' : 'garage');
   const garageVisible = useRef(false);
   const [garageOpen, setGarageOpen] = useState(false);
@@ -129,11 +132,11 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   useEffect(() => { network.current?.leave(); }, [auth.session?.user.id]);
   useEffect(() => { if (auth.session) void network.current?.refreshAuth(); }, [auth.session]);
   useEffect(() => { if (auth.profile) void network.current?.refreshAuth(); }, [auth.profile]);
-  const startChallenge = useCallback((id: VehicleId) => {
+  const startChallenge = useCallback((id: VehicleId, kind: LocalCourseId = challengeCourseRef.current) => {
     if (!scene.current || onlineState.current.room) return;
     clearInput(); unlockSound();
-    const status = scene.current.startChallenge(id);
-    if (!status) return;
+    const status = scene.current.startChallenge(id, kind);
+    if (!status) return; challengeCourseRef.current = kind;
     challengeState.current = status; setChallengeStatus(status);
     selectedVehicle.current = id; setVehicleId(id);
     challengeMenuVisible.current = false; setChallengeMenuOpen(false);
@@ -145,13 +148,14 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
     const status = { ...challengeState.current, phase: 'idle' as const };
     challengeState.current = status; setChallengeStatus(status); setLocation('garage');
   }, [clearInput]);
-  const openChallengeMenu = useCallback(() => {
+  const openChallengeMenuFor = useCallback((kind: LocalCourseId) => {
     if (!scene.current || onlineState.current.room) return;
     clearInput(); silenceSound();
     if (challengeState.current.phase === 'finished') leaveChallenge();
-    setChallengeVehicle(selectedVehicle.current);
+    setChallengeVehicle(selectedVehicle.current); challengeCourseRef.current = kind; setChallengeMenuCourse(kind); setChallengeMenuBest(scene.current?.localBestTimes(kind) ?? {});
     challengeMenuVisible.current = true; setChallengeMenuOpen(true); toolsVisible.current = false; setToolsOpen(false);
   }, [clearInput, silenceSound, leaveChallenge]);
+  const openChallengeMenu = useCallback(() => openChallengeMenuFor(challengeState.current.phase !== 'idle' ? challengeState.current.courseId : 'challenge'), [openChallengeMenuFor]);
   const closeChallengeMenu = useCallback(() => {
     clearInput(); challengeMenuVisible.current = false; setChallengeMenuOpen(false);
   }, [clearInput]);
@@ -279,7 +283,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
         return;
       }
       const key = keyMap[event.key] ?? keyMap[event.key.toLowerCase()];
-      if ((key === 'flipForward' || key === 'flipBackward') && onlineState.current.tournament?.phase !== 'race') return;
+      if ((key === 'flipForward' || key === 'flipBackward') && onlineState.current.tournament?.phase !== 'race' && !(challengeState.current.courseId === 'stunt' && challengeState.current.phase === 'running')) return;
       if (key) unlockSound();
       if (key) { event.preventDefault(); if (!keyboard.current[key]) { keyboard.current[key] = true; updatePressed(); } }
       if (event.key === 'Escape' && !event.repeat) openTools();
@@ -320,8 +324,8 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
       if (lastNetworkState.current) world.setNetworkSnapshot(lastNetworkState.current.snapshot, lastNetworkState.current.sessionId);
       else if (resetLocation.current === 'race') world.startRace();
       else if (course === 'trail') world.startTrail();
-      else if (course === 'challenge') {
-        const status = world.startChallenge(selectedVehicle.current);
+      else if (course === 'challenge' || course === 'stunt') {
+        const status = world.startChallenge(selectedVehicle.current, course);
         if (status) { challengeState.current = status; setChallengeStatus(status); }
       }
       setCamera(0);
@@ -407,7 +411,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
     <View pointerEvents="box-none" style={[styles.overlay, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 12), paddingLeft: Math.max(insets.left, 12), paddingRight: Math.max(insets.right, 12) }]}>
       <View style={styles.top} pointerEvents="box-none">
         <View style={[styles.identity, compact && styles.raceIdentity]} pointerEvents="auto">
-        <View pointerEvents="none">{competitionDriving ? <Text numberOfLines={1} style={styles.eyebrow}>RAMP RIVALS · {vehicles[vehicleId].name}</Text> : <><Text style={styles.eyebrow}>RAMP RIVALS</Text><Text style={[styles.title, challengeStatus.phase !== 'idle' && styles.challengeTitle]}>{challengeStatus.phase !== 'idle' ? 'Desafio da Serra' : location === 'race' ? 'Circuito' : location === 'trail' ? 'Todo-o-terreno' : 'Condução livre'}</Text>{challengeStatus.phase === 'idle' && <View style={styles.badge}><View style={[styles.dot, { backgroundColor: vehicles[vehicleId].color }]} /><Text style={styles.badgeText}>{vehicles[vehicleId].name}</Text></View>}</>}</View>
+        <View pointerEvents="none">{competitionDriving ? <Text numberOfLines={1} style={styles.eyebrow}>RAMP RIVALS · {vehicles[vehicleId].name}</Text> : <><Text style={styles.eyebrow}>RAMP RIVALS</Text><Text style={[styles.title, challengeStatus.phase !== 'idle' && styles.challengeTitle]}>{challengeStatus.phase !== 'idle' ? challengeStatus.courseName : location === 'race' ? 'Circuito' : location === 'trail' ? 'Todo-o-terreno' : 'Condução livre'}</Text>{challengeStatus.phase === 'idle' && <View style={styles.badge}><View style={[styles.dot, { backgroundColor: vehicles[vehicleId].color }]} /><Text style={styles.badgeText}>{vehicles[vehicleId].name}</Text></View>}</>}</View>
           {online.room && !(compact && competitionDriving) && <Text selectable style={styles.onlineRoom}>SALA {online.room.code} · {online.room.players.length}/4{online.ping !== null ? ` · ${online.ping} ms` : ''}</Text>}
           {online.phase === 'reconnecting' && <Text accessibilityLiveRegion="polite" style={styles.onlineRoom}>{online.reconnection?.state === 'background' ? 'Ligação suspensa' : online.reconnection?.state === 'lost' ? 'Ligação perdida' : 'Reconexão em curso'} · {online.reconnection?.remainingSeconds ?? 0} s para retomar</Text>}
           {online.reconnection?.state === 'restored' && <Text accessibilityLiveRegion="polite" style={styles.onlineRoom}>Ligação restabelecida · estado recuperado</Text>}
@@ -437,7 +441,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
         <DrivingControls availableWidth={width - Math.max(insets.left, 12) - Math.max(insets.right, 12)} height={height} preferences={preferences} pressed={pressedControls}
           speed={telemetry.speed} reverse={telemetry.reverse} showAir={true} disabled={!ready || !!error}
           onHold={holdControl} onRelease={releaseControl} onHorn={honk} hornPressed={hornPressed} />
-        {!compact && <Text style={styles.hint} pointerEvents="none">{camera === 2 ? 'Arrasta na zona livre para rodar a câmara.' : Platform.OS === 'web' ? 'WASD / setas · Espaço trava · C câmara · R recuperar · Esc menu' : 'Mantém os pedais premidos · Ajusta o tamanho em Menu'}</Text>}
+        {!compact && <Text style={styles.hint} pointerEvents="none">{camera === 2 ? 'Arrasta na zona livre para rodar a câmara.' : Platform.OS === 'web' ? challengeStatus.courseId === 'stunt' && challengeStatus.phase !== 'idle' ? 'WASD / setas · Q/E flips · Espaço trava · R recuperar' : 'WASD / setas · Espaço trava · C câmara · R recuperar · Esc menu' : 'Mantém os pedais premidos · Ajusta o tamanho em Menu'}</Text>}
       </View>
     </View>
     <Modal visible={toolsOpen} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={closeTools}>
@@ -469,6 +473,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
             <Text style={styles.menuSection}>Mais opções</Text>
             <View style={styles.optionRow}>
               <Pressable accessibilityRole="button" disabled={!ready || !!online.room} onPress={() => { closeTools(); openChallengeMenu(); }} style={[styles.menuOption, (!ready || !!online.room) && styles.disabled]}><Text style={styles.actionText}>Desafio da Serra</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={!ready || !!online.room} onPress={() => { closeTools(); openChallengeMenuFor('stunt'); }} style={[styles.menuOption, (!ready || !!online.room) && styles.disabled]}><Text style={styles.actionText}>Rota dos Cumes · 3 voltas</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => { closeTools(); silenceSound(); router.push('/account'); }} style={styles.menuOption}><Text style={styles.actionText}>{auth.session ? 'A minha conta' : 'Entrar / Registar'}</Text></Pressable>
             </View>
             {challengeStatus.phase !== 'idle' && <Pressable accessibilityRole="button" onPress={() => { closeTools(); leaveChallenge(); }} style={[styles.menuOption, styles.neutralAction]}><Text style={styles.actionText}>Sair do desafio · condução livre</Text></Pressable>}
@@ -501,8 +506,8 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
         </ScrollView>
       </View></SafeAreaView>
     </Modal>
-    <ChallengeOverlay status={challengeStatus} onReplay={() => startChallenge(challengeStatus.vehicleId)} onLeave={leaveChallenge} onChooseCar={openChallengeMenu} />
-    <ChallengeMenu visible={challengeMenuOpen} selected={challengeVehicle} bestByVehicle={challengeStatus.bestByVehicle} onSelect={setChallengeVehicle} onStart={startChallenge} onClose={closeChallengeMenu} />
+    <ChallengeOverlay status={challengeStatus} onReplay={() => startChallenge(challengeStatus.vehicleId, challengeStatus.courseId)} onLeave={leaveChallenge} onChooseCar={openChallengeMenu} />
+    <ChallengeMenu visible={challengeMenuOpen} selected={challengeVehicle} courseId={challengeMenuCourse} bestByVehicle={challengeMenuBest} onSelect={setChallengeVehicle} onStart={id => startChallenge(id, challengeMenuCourse)} onClose={closeChallengeMenu} />
     <VehicleGarage visible={garageOpen} current={vehicleId} onClose={closeGarage} onTest={testVehicle} />
     <OnlineMenu visible={onlineMenuOpen} status={online} onClose={closeOnlineMenu}
       onTournament={action => { clearInput(); network.current?.tournament(action); }}

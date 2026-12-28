@@ -7,7 +7,7 @@ import { vehicles } from '@/game/vehicles';
 export function ChallengeHud({ status, compact = false }: { status: ChallengeStatus; compact?: boolean }) {
   if (status.phase === 'idle') return null;
   return <View style={[styles.hud, compact && styles.compactHud]} pointerEvents="none">
-    <View style={styles.timeRow}><Text style={[styles.time, compact && styles.compactTime]}>{formatRaceTime(status.elapsed)}</Text><Text style={styles.detail}>CP {status.passed}/{status.total}</Text></View>
+    <View style={styles.timeRow}><Text style={[styles.time, compact && styles.compactTime]}>{formatRaceTime(status.elapsed)}</Text><Text style={styles.detail}>{status.laps > 1 ? `Volta ${status.lap}/${status.laps} · ` : ''}CP {status.passed}/{status.total}</Text></View>
     {!compact && <Text style={styles.detail}>{vehicles[status.vehicleId].name}</Text>}
     <View style={styles.track}><View style={[styles.progress, { width: `${status.passed / status.total * 100}%` }]} /></View>
     <Text style={styles.next} numberOfLines={compact ? 1 : 2}>{status.next} · {Math.round(status.distance)} m</Text>
@@ -19,14 +19,14 @@ export function ChallengeOverlay({ status, onReplay, onLeave, onChooseCar }: { s
   return <>
     {status.phase === 'countdown' && <View pointerEvents="none" style={styles.countdown}>
       <Text style={styles.countdownLabel}>PREPARA-TE</Text><Text style={styles.countdownNumber}>{Math.ceil(status.countdown)}</Text>
-      <Text style={styles.countdownHint}>Segue os arcos amarelos até à meta.</Text>
+      <Text style={styles.countdownHint}>{status.laps > 1 ? 'Completa três voltas. Q/E para flips no ar.' : 'Segue os arcos amarelos até à meta.'}</Text>
     </View>}
     <Modal visible={status.phase === 'finished'} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={onLeave}>
       <SafeAreaView style={styles.backdrop}><View style={styles.result}><ScrollView style={styles.resultScroll} contentContainerStyle={styles.resultContent}>
-        <Text style={styles.detail}>DESAFIO DA SERRA</Text>
+        <Text style={styles.detail}>{status.courseName.toUpperCase()}</Text>
         <Text accessibilityRole="header" style={styles.title}>Meta alcançada.</Text>
         <Text style={styles.resultTime}>{formatRaceTime(status.elapsed)}</Text>
-        <Text style={styles.next}>{status.total}/{status.total} checkpoints · {status.recoveries} reposições</Text>
+        <Text style={styles.next}>{status.laps > 1 ? `${status.laps} voltas · ` : ''}{status.total}/{status.total} checkpoints · {status.recoveries} reposições</Text>
         <Text style={styles.next}>{vehicles[status.vehicleId].name} · melhor nesta sessão: {formatRaceTime(status.best ?? status.elapsed)}</Text>
         <Pressable accessibilityRole="button" onPress={onReplay} style={({ pressed }) => [styles.primary, pressed && styles.pressed]}><Text style={styles.primaryText}>Tentar outra vez</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={onChooseCar} style={styles.secondary}><Text style={styles.secondaryText}>Escolher outro carro</Text></Pressable>

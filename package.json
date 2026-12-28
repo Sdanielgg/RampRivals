@@ -66,6 +66,7 @@
     "preview:vehicles": "node scripts/preview-vehicles.cjs",
     "test:reconnection": "npm run server:build && node scripts/check-reconnection.cjs",
     "test:challenge": "node scripts/check-challenge.cjs",
+    "test:stunt-course": "node scripts/check-stunt-course.cjs",
     "test:auth": "npm run server:build && node scripts/check-auth.cjs",
     "test:database": "npm run server:build && node scripts/check-database.cjs",
     "test:competition": "npm run server:build && node scripts/check-competition-online.cjs",

@@ -9,8 +9,10 @@ import { fitWheelToTerrain } from './wheel-terrain';
 import type { InputCommand, PlayerSnapshot, Pose, RoomSnapshot, TestLocation } from './network-types';
 import { createRaceTrack } from './race-track-scene';
 import { createChallengeScene } from './challenge-scene';
-import { createChallengeRun } from './challenge-run';
-import { challengeHeightAt, challengeInTunnel, challengeSpawn, challengeTunnel } from './challenge-course';
+import { createChallengeRun, localCourse, type LocalCourseId } from './challenge-run';
+import { createStuntScene } from './stunt-scene';
+import { stuntHeightAt, stuntBakeBounds } from './stunt-course';
+import { challengeHeightAt, challengeInTunnel, challengeTunnel } from './challenge-course';
 import { createPrediction } from './prediction';
 import { networkTiming } from './network-config';
 import { createCircuitMarkers } from './circuit-race-scene';
@@ -29,7 +31,7 @@ import { supportsGPUInstancing } from './gpu-instancing';
 import { createBloom } from './bloom';
 import { createMotionBlur } from './motion-blur';
 
-const sessionBestTimes: Partial<Record<VehicleId, number>> = {};
+const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{}};
 
 export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: VehicleId = 'jeep') {
   // Native GL has no DOM canvas. Three only needs this small surface adapter.
@@ -59,8 +61,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const motionBlur = createMotionBlur(renderer);
   motionBlur.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   const raceTrack = createRaceTrack(textures, gpuInstancing); scene.add(raceTrack);
-  let challengeScene: ReturnType<typeof createChallengeScene> | null = null;
-  const challenge = createChallengeRun(sessionBestTimes);
+  let challengeScene: ReturnType<typeof createChallengeScene> | ReturnType<typeof createStuntScene> | null = null;
+  let challenge = createChallengeRun(sessionBestTimes.challenge);
+  let reducedGraphics = false;
   let circuitMarkers: ReturnType<typeof createCircuitMarkers> | null = null;
   let economyScene: ReturnType<typeof createEconomyScene> | null = null;
   // Exponential-squared haze adds depth without obscuring the road near the car.
@@ -121,7 +124,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   }
   const baseCasters = [...collectStaticCasters(raceTrack), ...forestCasters];
   const baseLighting = createBakedLighting(baseCasters, 'serra');
-  let challengeLighting: BakedLighting | null = null;
+  let challengeLighting: BakedLighting | null = null; let stuntLighting: BakedLighting | null = null;
   const staticReceivers = [landscape.ground, pad, terrainMesh, raceTrack];
   [landscape.ground, pad, terrainMesh].forEach(markBakedReceiver);
   staticReceivers.forEach(root => applyBakedLighting(root, baseLighting));
@@ -170,7 +173,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const noInputs: InputCommand[] = [];
   const frameInfo = { speed: 0, engineSpeed: 0, reverse: false, throttle: false, gear: undefined as number | undefined, shiftGain: undefined as number | undefined, challenge: challenge.status(), networkInputs: noInputs };
   function liftAboveTerrain(position: THREE.Vector3) {
-    position.y = Math.max(position.y, (challengeScene ? challengeHeightAt(position.x, position.z) : terrainHeightAt(position.x, position.z)) + 1.2);
+    position.y = Math.max(position.y, (challengeScene ? (challenge.status().courseId === 'stunt' ? stuntHeightAt(position.x,position.z) : challengeHeightAt(position.x, position.z)) : terrainHeightAt(position.x, position.z)) + 1.2);
   }
   function disposeObjects(objects: THREE.Object3D[], extraMaterials: THREE.Material[] = []) {
     const geometries = new Set<THREE.BufferGeometry>(); const materials = new Set<THREE.Material>(extraMaterials);
@@ -193,6 +196,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   function releaseChallenge() {
     if (!challengeScene) return;
     scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;
+    landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = true;
+    decoration.visible = !reducedGraphics;
     staticReceivers.forEach(root => applyBakedLighting(root, baseLighting));
   }
   function releaseNetworkVisuals() {
@@ -294,7 +299,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       bloom.resize(width, height); motionBlur.resize(width, height);
     }
     const portrait = width < height;
-    const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
+    const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challenge.status().courseId === 'challenge' && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
     if (cameraMode === 2) {
       const position = orbit.offset(portrait ? 17 : 13);
       offset.set(position.x, position.y, position.z);
@@ -331,7 +336,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     if (draw) {
       atmosphere.advance(dt);
       reflections.update(jeep.body.position); bloom.render(scene, camera,
-        challengeScene && challengeLighting ? challengeLighting.occlusion : baseLighting.occlusion);
+        challengeScene ? (challenge.status().courseId === 'stunt' ? stuntLighting?.occlusion : challengeLighting?.occlusion) ?? baseLighting.occlusion : baseLighting.occlusion);
       motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
       gl.endFrameEXP();
     } else motionBlur.reset();
@@ -345,11 +350,12 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   return {
     frame,
     setReducedGraphics(reduced: boolean) {
+      reducedGraphics = reduced;
       // Only visual detail changes. Track surfaces, barriers, checkpoints,
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
       reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
-      decoration.visible = !reduced;
+      decoration.visible = !reduced && !(challengeScene && challenge.status().courseId === 'stunt');
       sky.material.uniforms.cloudAmount.value = reduced ? 0 : 1;
       scene.environment = reduced ? null : hdri?.environment ?? null;
       for (const name of ['Vegetação rasteira']) {
@@ -418,16 +424,25 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       else physics.reset();
       snapCamera = true;
     },
-    startChallenge(id: VehicleId = visualVehicle) {
+    localBestTimes(courseId: LocalCourseId) { return {...sessionBestTimes[courseId]}; },
+    startChallenge(id: VehicleId = visualVehicle, courseId: LocalCourseId = 'challenge') {
       if (onlineSession) return;
-      this.setVehicle(id, 'garage'); physics.dispose(); physics = createPhysics(id, undefined, true);
-      physics.reset(challengeSpawn); frameInfo.challenge = challenge.start(id);
-      challengeScene = createChallengeScene(textures); scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
+      this.setVehicle(id, 'garage'); physics.dispose();
+      challenge = createChallengeRun(sessionBestTimes[courseId], courseId);
+      physics = createPhysics(id, undefined, courseId === 'stunt' ? 'stunt' : true);
+      physics.reset(localCourse(courseId).spawn); frameInfo.challenge = challenge.start(id);
+      challengeScene = courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures);
+      scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
       const courseCasters = collectStaticCasters(challengeScene.group);
-      challengeLighting ??= createBakedLighting([...baseCasters, ...courseCasters], 'challenge');
+      const lighting = courseId === 'stunt'
+        ? (stuntLighting ??= createBakedLighting(courseCasters, 'stunt', stuntBakeBounds))
+        : (challengeLighting ??= createBakedLighting([...baseCasters, ...courseCasters], 'challenge'));
       courseCasters.forEach(mesh => { mesh.castShadow = false; });
-      staticReceivers.forEach(root => applyBakedLighting(root, challengeLighting!));
-      applyBakedLighting(challengeScene.group, challengeLighting);
+      staticReceivers.forEach(root => applyBakedLighting(root, lighting));
+      applyBakedLighting(challengeScene.group, lighting);
+      if (courseId === 'stunt') {
+        landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = decoration.visible = false;
+      }
       snapCamera = true; orbit.cancel();
       return challenge.status();
     },
@@ -452,7 +467,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
-      baseLighting.dispose(); challengeLighting?.dispose();
+      baseLighting.dispose(); challengeLighting?.dispose(); stuntLighting?.dispose();
       scene.environment = null; hdri?.dispose(); atmosphere.dispose(); textures.dispose(); renderer.dispose(); physics.dispose();
     },
   };

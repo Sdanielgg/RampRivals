@@ -238,3 +238,8 @@ npx expo export --platform web
 ```
 
 O lint usa diretamente ESLint com a configuração oficial do Expo, porque o comando `expo lint` deste SDK falha ao detetar a instalação local do ESLint neste ambiente.
+### Rota dos Cumes (novo mapa a solo)
+
+No seletor de percurso do menu principal, escolhe **Rota dos Cumes**. São cerca de 1 560 m por volta, três voltas (4,68 km) e 17 checkpoints ordenados por volta. A pista tem 20 m de largura, quatro curvas largas, seis saltos com retas de aceleração e descidas longas, dois montes e paisagem própria. As rampas têm alturas de 6,5 a 8,5 m e usam os mesmos heightfields para a colisão, o relevo visível, a suspensão e a câmara. As marcações amarelas anunciam os saltos. Usa Q/E no teclado ou os botões de rotação no ar; repor no último checkpoint soma 5 s. Os recordes são separados por percurso e veículo nesta sessão. O modo online continua a utilizar o circuito anterior.
+
+`npm run test:stunt-course` verifica as três voltas por checkpoints, as alturas reais das colisões, a capacidade dos quatro veículos saltarem e um flip controlado com aterragem direita. Acrescenta `-- --lap` para correr também o teste físico de uma volta inteira.

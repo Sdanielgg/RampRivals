@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bakeBounds, bakedCasterHeight } from './baked-lighting';
+import { bakeBounds, bakedCasterHeight, type BakeBounds } from './baked-lighting';
 import { sunOffset } from './visual-theme';
 import type { AtmosphereNoise } from './atmosphere-noise';
 import { ambientOcclusionShader } from './ambient-occlusion';
@@ -144,6 +144,8 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
         march.uniforms.sceneDepth.value = mask.depthTexture;
         march.uniforms.hasDepth.value = mask.depthTexture ? 1 : 0;
         march.uniforms.sunAtlas.value = atlas;
+        const bounds: BakeBounds = atlas.userData.bakeBounds ?? bakeBounds;
+        march.uniforms.atlasBounds.value.set(bounds.minX, bounds.minZ, bounds.maxX-bounds.minX, bounds.maxZ-bounds.minZ);
         march.uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
         march.uniforms.cameraWorld.value.copy(camera.matrixWorld);
         quad.material = march; renderer.render(screen, screenCamera); ready = true;

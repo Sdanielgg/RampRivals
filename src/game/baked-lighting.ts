@@ -4,6 +4,7 @@ import { sunOffset } from './visual-theme';
 /** A fixed world-space atlas of static sun visibility and ambient occlusion.
  * Generated once from the procedural meshes, never sampled/rasterised on the CPU per frame.
  */
+export type BakeBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 export const bakeBounds = { minX: -336, maxX: 264, minZ: -264, maxZ: 264 } as const;
 export const bakeSize = 1024;
 export const bakedCasterHeight = 64;
@@ -37,13 +38,13 @@ function rasterise(mask: Uint8Array, size: number, a: UV, b: UV, c: UV,
   }
 }
 
-function atlasPoint(x: number, z: number, size: number): UV {
-  return [(x - bakeBounds.minX) / (bakeBounds.maxX - bakeBounds.minX) * size,
-    (z - bakeBounds.minZ) / (bakeBounds.maxZ - bakeBounds.minZ) * size];
+function atlasPoint(x: number, z: number, size: number, bounds: BakeBounds): UV {
+  return [(x - bounds.minX) / (bounds.maxX - bounds.minX) * size,
+    (z - bounds.minZ) / (bounds.maxZ - bounds.minZ) * size];
 }
 
 /** Project real static mesh triangles onto the reference ground plane. */
-function projectCasters(casters: THREE.Mesh[], size: number) {
+function projectCasters(casters: THREE.Mesh[], size: number, bounds: BakeBounds) {
   const shadow = new Uint8Array(size * size);
   const contact = new Uint8Array(size * size);
   const top = new Uint8Array(size * size);
@@ -65,8 +66,8 @@ function projectCasters(casters: THREE.Mesh[], size: number) {
       const projected: UV[] = []; const footprint: UV[] = []; const height: number[] = [];
       for (let i = 0; i < positions.count; i++) {
         point.fromBufferAttribute(positions, i).applyMatrix4(worldMatrix);
-        projected.push(atlasPoint(point.x + sunProjection.x * point.y, point.z + sunProjection.z * point.y, size));
-        footprint.push(atlasPoint(point.x, point.z, size));
+        projected.push(atlasPoint(point.x + sunProjection.x * point.y, point.z + sunProjection.z * point.y, size, bounds));
+        footprint.push(atlasPoint(point.x, point.z, size, bounds));
         height.push(point.y);
       }
       const count = indices ? indices.count : positions.count;
@@ -111,8 +112,8 @@ function soften(mask: Uint8Array, size: number, radius: number) {
  * The lightmap stores
  * an approximation of diffuse bounce (warmer open terrain, cooler shaded zones).
  */
-export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize): BakedPixels {
-  const raw = projectCasters(casters, size);
+export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize, bounds: BakeBounds = bakeBounds): BakedPixels {
+  const raw = projectCasters(casters, size, bounds);
   const sun = soften(raw.shadow, size, 1);
   const ao = soften(raw.contact, size, 3);
   const occlusion = new Uint8Array(size * size * 4);
@@ -136,13 +137,13 @@ export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize): BakedPi
 
 // Same procedural map every session. Cache only the two immutable CPU atlases;
 // each scene owns and disposes its own GPU texture objects.
-const bakedCache = new Map<'serra' | 'challenge', BakedPixels>();
-export function createBakedLighting(casters: THREE.Mesh[], mode: 'serra' | 'challenge') {
+const bakedCache = new Map<'serra' | 'challenge' | 'stunt', BakedPixels>();
+export function createBakedLighting(casters: THREE.Mesh[], mode: 'serra' | 'challenge' | 'stunt', bounds: BakeBounds = bakeBounds) {
   let data = bakedCache.get(mode);
-  if (!data) { data = bakeLightPixels(casters); bakedCache.set(mode, data); }
+  if (!data) { data = bakeLightPixels(casters, bakeSize, bounds); bakedCache.set(mode, data); }
   const makeMap = (pixels: Uint8Array<ArrayBuffer>, name: string) => {
     const map = new THREE.DataTexture(pixels, data.size, data.size, THREE.RGBAFormat, THREE.UnsignedByteType);
-    map.name = name;
+    map.name = name; map.userData.bakeBounds = bounds;
     map.channel = 1; // dedicated, non-repeating lightmap UVs (uv1), independent of material uv
     map.colorSpace = THREE.NoColorSpace;
     map.magFilter = map.minFilter = THREE.LinearFilter;
@@ -151,7 +152,7 @@ export function createBakedLighting(casters: THREE.Mesh[], mode: 'serra' | 'chal
   };
   const occlusion = makeMap(data.occlusion, 'Baked / static sun and AO');
   const lightmap = makeMap(data.irradiance, 'Baked / diffuse irradiance');
-  return { occlusion, lightmap, dispose() { occlusion.dispose(); lightmap.dispose(); } };
+  return { occlusion, lightmap, bounds, dispose() { occlusion.dispose(); lightmap.dispose(); } };
 }
 
 export type BakedLighting = ReturnType<typeof createBakedLighting>;
@@ -176,8 +177,8 @@ export function applyBakedLighting(root: THREE.Object3D, baked: BakedLighting) {
     const uv = new Float32Array(vertices.count * 2);
     for (let i = 0; i < vertices.count; i++) {
       position.fromBufferAttribute(vertices, i).applyMatrix4(object.matrixWorld);
-      uv[i * 2] = (position.x - bakeBounds.minX) / (bakeBounds.maxX - bakeBounds.minX);
-      uv[i * 2 + 1] = (position.z - bakeBounds.minZ) / (bakeBounds.maxZ - bakeBounds.minZ);
+      uv[i * 2] = (position.x - baked.bounds.minX) / (baked.bounds.maxX - baked.bounds.minX);
+      uv[i * 2 + 1] = (position.z - baked.bounds.minZ) / (baked.bounds.maxZ - baked.bounds.minZ);
     }
     object.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {

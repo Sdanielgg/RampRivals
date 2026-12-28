@@ -1,0 +1,198 @@
+import * as THREE from 'three';
+
+export const bloomSettings = { maxSize: 512, threshold: .42, strength: .8 } as const;
+
+export function bloomSize(width: number, height: number) {
+  const scale = Math.min(.5, bloomSettings.maxSize / Math.max(1, width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/** The mask stores emitted light only; bright paint, sky and sunlit surfaces stay black. */
+export function bloomColor(material: THREE.Material, color = new THREE.Color()) {
+  color.setRGB(0, 0, 0);
+  if (material instanceof THREE.MeshStandardMaterial) {
+    color.copy(material.emissive).multiplyScalar(Math.max(0, material.emissiveIntensity - bloomSettings.threshold));
+  }
+  return color;
+}
+
+const quadVertex = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const blurFragment = `
+  uniform sampler2D image;
+  uniform vec2 stepSize;
+  varying vec2 vUv;
+  void main() {
+    vec3 light = texture2D(image, vUv).rgb * 0.227027;
+    light += (texture2D(image, vUv + stepSize * 1.384615).rgb
+      + texture2D(image, vUv - stepSize * 1.384615).rgb) * 0.316216;
+    light += (texture2D(image, vUv + stepSize * 3.230769).rgb
+      + texture2D(image, vUv - stepSize * 3.230769).rgb) * 0.070270;
+    gl_FragColor = vec4(light, 1.0);
+  }
+`;
+
+const compositeFragment = `
+  uniform sampler2D image;
+  uniform float strength;
+  varying vec2 vUv;
+  void main() {
+    vec3 light = texture2D(image, vUv).rgb;
+    // The main scene was already tone mapped. Add a restrained display-space glow.
+    gl_FragColor = vec4(pow(light, vec3(0.7)) * strength, 1.0);
+  }
+`;
+
+function target(depthBuffer: boolean) {
+  return new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.UnsignedByteType, depthBuffer, stencilBuffer: false,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    generateMipmaps: false,
+  });
+}
+
+/** Low-resolution selective bloom, using ordinary RGBA8 targets rather than HDR/MSAA. */
+export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Object3D) {
+  const mask = target(true);
+  const scratch = target(false);
+  const black = new THREE.Color(0);
+  const previousClearColor = new THREE.Color();
+  const blackFog = new THREE.FogExp2(0, 0);
+  const blur = new THREE.ShaderMaterial({
+    uniforms: { image: { value: mask.texture }, stepSize: { value: new THREE.Vector2() } },
+    vertexShader: quadVertex, fragmentShader: blurFragment,
+    depthTest: false, depthWrite: false, toneMapped: false,
+  });
+  const composite = new THREE.ShaderMaterial({
+    uniforms: { image: { value: mask.texture }, strength: { value: bloomSettings.strength } },
+    vertexShader: quadVertex, fragmentShader: compositeFragment,
+    depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
+    blending: THREE.AdditiveBlending,
+  });
+  const geometry = new THREE.PlaneGeometry(2, 2);
+  const quad = new THREE.Mesh(geometry, blur); quad.frustumCulled = false;
+  const screen = new THREE.Scene(); screen.add(quad);
+  const screenCamera = new THREE.Camera();
+  // Cache plain mask materials. Release them when their source material is disposed.
+  const materials = new Map<THREE.Material, { mask: THREE.MeshBasicMaterial; release: () => void }>();
+  let enabled = true;
+  let supported = typeof renderer.getContext === 'function';
+  let checked = false;
+
+  function maskMaterial(source: THREE.Material) {
+    let entry = materials.get(source);
+    if (!entry) {
+      const material = new THREE.MeshBasicMaterial({
+        side: source.side, depthTest: source.depthTest, depthWrite: source.depthWrite,
+        polygonOffset: source.polygonOffset, polygonOffsetFactor: source.polygonOffsetFactor,
+        polygonOffsetUnits: source.polygonOffsetUnits, toneMapped: false,
+      });
+      const release = () => {
+        source.removeEventListener('dispose', release);
+        material.dispose(); materials.delete(source);
+      };
+      entry = { mask: material, release };
+      materials.set(source, entry); source.addEventListener('dispose', release);
+    }
+    // A brake or active checkpoint can change its emission every frame.
+    bloomColor(source, entry.mask.color);
+    return entry.mask;
+  }
+
+  function resize(width: number, height: number) {
+    const size = bloomSize(width, height);
+    if (mask.width === size.width && mask.height === size.height) return;
+    mask.setSize(size.width, size.height); scratch.setSize(size.width, size.height);
+    checked = false;
+  }
+
+  function buildMask(scene: THREE.Scene, camera: THREE.Camera) {
+    const oldTarget = renderer.getRenderTarget();
+    const oldFog = scene.fog;
+    const oldBackground = scene.background;
+    const oldAlpha = renderer.getClearAlpha();
+    renderer.getClearColor(previousClearColor);
+    const oldClear = renderer.autoClear;
+    const oldShadow = renderer.shadowMap.autoUpdate;
+    const swapped: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[] = [];
+    const hidden: THREE.Object3D[] = [];
+    try {
+      if (!checked) {
+        const gl = renderer.getContext();
+        for (const buffer of [mask, scratch]) {
+          renderer.setRenderTarget(buffer);
+          if (typeof gl.checkFramebufferStatus === 'function' && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            supported = false; return false;
+          }
+        }
+        checked = true;
+      }
+      renderer.autoClear = true;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.setClearColor(black, 1);
+      scene.background = black;
+      if (oldFog instanceof THREE.FogExp2) { blackFog.density = oldFog.density; scene.fog = blackFog; }
+      // Opaque non-emissive geometry still writes depth, so occluded lamps cannot bloom through walls.
+      scene.traverseVisible(object => {
+        if (object === reflection || object instanceof THREE.Sprite || object instanceof THREE.LineSegments) {
+          hidden.push(object); object.visible = false;
+        } else if (object instanceof THREE.Mesh) {
+          const original = object.material;
+          swapped.push({ mesh: object, material: original });
+          object.material = Array.isArray(original) ? original.map(maskMaterial) : maskMaterial(original);
+        }
+      });
+      renderer.setRenderTarget(mask); renderer.render(scene, camera);
+      quad.material = blur;
+      blur.uniforms.image.value = mask.texture;
+      blur.uniforms.stepSize.value.set(1 / mask.width, 0);
+      renderer.setRenderTarget(scratch); renderer.render(screen, screenCamera);
+      blur.uniforms.image.value = scratch.texture;
+      blur.uniforms.stepSize.value.set(0, 1 / mask.height);
+      renderer.setRenderTarget(mask); renderer.render(screen, screenCamera);
+      return true;
+    } catch {
+      // If the device cannot draw to the offscreen targets, retain the original renderer and halos.
+      supported = false;
+      return false;
+    } finally {
+      swapped.forEach(({ mesh, material }) => { mesh.material = material; });
+      hidden.forEach(object => { object.visible = true; });
+      scene.fog = oldFog; scene.background = oldBackground;
+      renderer.setClearColor(previousClearColor, oldAlpha);
+      renderer.autoClear = oldClear;
+      renderer.shadowMap.autoUpdate = oldShadow;
+      renderer.setRenderTarget(oldTarget);
+    }
+  }
+
+  return {
+    resize,
+    setReduced(reduced: boolean) { enabled = !reduced; },
+    render(scene: THREE.Scene, camera: THREE.Camera) {
+      const hasBloom = enabled && supported && buildMask(scene, camera);
+      renderer.render(scene, camera);
+      if (!hasBloom) return;
+      const autoClear = renderer.autoClear;
+      try {
+        renderer.autoClear = false;
+        quad.material = composite;
+        renderer.render(screen, screenCamera);
+      } finally {
+        renderer.autoClear = autoClear;
+      }
+    },
+    dispose() {
+      materials.forEach(entry => entry.release());
+      mask.dispose(); scratch.dispose();
+      geometry.dispose(); blur.dispose(); composite.dispose();
+    },
+  };
+}
+

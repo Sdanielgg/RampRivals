@@ -21,6 +21,10 @@ import { createLandscape } from './landscape';
 import { RallyLook } from './visual-theme';
 import { createProceduralTextures, textureMesh } from './procedural-textures';
 import { applyBakedLighting, collectStaticCasters, createBakedLighting, markBakedReceiver, type BakedLighting } from './baked-lighting';
+import { createPlanarReflection } from './planar-reflection';
+import { supportsGPUInstancing } from './gpu-instancing';
+import { createBloom } from './bloom';
+import { createMotionBlur } from './motion-blur';
 
 const sessionBestTimes: Partial<Record<VehicleId, number>> = {};
 
@@ -42,7 +46,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
   const textures = createProceduralTextures();
-  const raceTrack = createRaceTrack(textures); scene.add(raceTrack);
+  const gpuInstancing = supportsGPUInstancing(renderer);
+  const reflections = createPlanarReflection(); scene.add(reflections.mesh);
+  const bloom = createBloom(renderer, reflections.mesh);
+  bloom.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+  const motionBlur = createMotionBlur(renderer);
+  motionBlur.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+  const raceTrack = createRaceTrack(textures, gpuInstancing); scene.add(raceTrack);
   let challengeScene: ReturnType<typeof createChallengeScene> | null = null;
   const challenge = createChallengeRun(sessionBestTimes);
   let circuitMarkers: ReturnType<typeof createCircuitMarkers> | null = null;
@@ -62,7 +72,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   pad.rotation.x = -Math.PI / 2; pad.position.y = 0.008; pad.receiveShadow = true; scene.add(pad);
   const grid = new THREE.GridHelper(42, 14, '#b1ad92', '#b1ad92');
   const decoration = new THREE.Group(); scene.add(decoration);
-  const landscape = createLandscape(worldBoundary + 10, textures);
+  const landscape = createLandscape(worldBoundary + 10, textures, gpuInstancing);
   scene.add(landscape.ground, landscape.scenery);
   grid.position.y = 0.014;
   (grid.material as THREE.Material).transparent = true;
@@ -97,9 +107,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   textureMesh(terrainMesh, textures, 'dirt', 3.6, 'ground');
   terrainMesh.castShadow = true; terrainMesh.receiveShadow = true; scene.add(terrainMesh);
   // The main two landscape batches remain visible in reduced mode, so their baked shadows still make sense.
-  const trees = landscape.scenery.getObjectByName('Pinheiros low-poly') as THREE.Mesh;
-  const mountains = landscape.scenery.getObjectByName('Serra facetada') as THREE.Mesh;
-  const baseCasters = [...collectStaticCasters(raceTrack), trees, mountains];
+  const forestCasters: THREE.Mesh[] = [];
+  for (const name of ['Pinheiros low-poly', 'Serra facetada']) {
+    landscape.scenery.getObjectByName(name)?.traverse(object => {
+      if (object instanceof THREE.Mesh) forestCasters.push(object);
+    });
+  }
+  const baseCasters = [...collectStaticCasters(raceTrack), ...forestCasters];
   const baseLighting = createBakedLighting(baseCasters, 'serra');
   let challengeLighting: BakedLighting | null = null;
   const staticReceivers = [landscape.ground, pad, terrainMesh, raceTrack];
@@ -156,6 +170,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     const geometries = new Set<THREE.BufferGeometry>(); const materials = new Set<THREE.Material>(extraMaterials);
     objects.forEach(root => root.traverse(object => {
       if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+        if (object instanceof THREE.InstancedMesh) object.dispose();
         geometries.add(object.geometry);
         const list = Array.isArray(object.material) ? object.material : [object.material];
         list.forEach(material => materials.add(material));
@@ -270,6 +285,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
       renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
+      bloom.resize(width, height); motionBlur.resize(width, height);
     }
     const portrait = width < height;
     const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
@@ -304,9 +320,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         + THREE.MathUtils.clamp(telemetry.speed / 55, 0, 1.2);
       target.addScaledVector(cameraForward, lookAhead);
     }
-    camera.lookAt(target); snapCamera = false;
+    camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
-    if (draw) { renderer.render(scene, camera); gl.endFrameEXP(); }
+    if (draw) {
+      reflections.update(jeep.body.position); bloom.render(scene, camera);
+      motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
+      gl.endFrameEXP();
+    } else motionBlur.reset();
     frameInfo.speed = telemetry.speed; frameInfo.reverse = telemetry.reverse;
     frameInfo.engineSpeed = Math.abs(telemetry.longitudinalSpeed ?? telemetry.speed);
     frameInfo.gear = telemetry.gear; frameInfo.shiftGain = telemetry.shiftGain;
@@ -320,6 +340,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       // Only visual detail changes. Track surfaces, barriers, checkpoints,
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
+      reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
       decoration.visible = !reduced;
       for (const name of ['Vegetação rasteira', 'Nuvens geométricas']) {
         const detail = landscape.scenery.getObjectByName(name); if (detail) detail.visible = !reduced;
@@ -417,6 +438,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     dispose() {
       if (disposed) return; disposed = true;
       prediction.dispose();
+      motionBlur.dispose(); bloom.dispose(); scene.remove(reflections.mesh); reflections.dispose();
       disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;

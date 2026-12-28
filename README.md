@@ -16,13 +16,33 @@ As texturas dos materiais também são geradas por código, em `src/game/procedu
 
 O cenário utiliza `THREE.FogExp2`, que aumenta gradualmente a neblina com a profundidade da câmara. A densidade normal (0,0075) preserva a leitura dos obstáculos próximos; nos gráficos reduzidos (0,0115) a neblina disfarça a menor distância de desenho. O efeito não altera as regras nem a física.
 
+### Noise displacement
+
+`src/game/noise-displacement.ts` usa value noise coerente com três oitavas para deslocar os vértices das montanhas e da geometria partilhada da vegetação rasteira. A serra é tessellada em anéis, com elevação e cristas irregulares; o anel exterior fica preso ao chão e a dimensão horizontal mantém-se dentro da área decorativa original. A geometria deslocada é criada uma vez, antes das normais, texturas e baked lighting. A estrada, o piso de condução e os colisores continuam exatamente iguais.
+
+### GPU instancing
+
+O jogo usa `THREE.InstancedMesh` para troncos, copas, vegetação rasteira e barreiras repetidas do circuito. Cada grupo tem uma geometria e um material partilhados, com uma matriz e uma cor por instância. A escolha depende do suporte WebGL 2 ou da extensão `ANGLE_instanced_arrays` e das respetivas funções de desenho. Nos dispositivos que não as disponibilizam, mantém-se o agrupamento CPU com as mesmas posições, cores e colisões. O cálculo das sombras baked percorre as matrizes de instância para manter o mesmo cenário.
+
+### Reflexos planares
+
+O pavimento polido da garagem e uma zona molhada no início do circuito utilizam um único `Reflector` do Three.js. A câmara espelhada renderiza a cena num render target RGBA8 de 384×256, com mistura translúcida e Fresnel. As duas zonas são coplanares, o efeito só é atualizado quando o veículo está próximo (máximo de 30 vezes por segundo) e é desativado nos gráficos reduzidos. Não altera o atrito nem as colisões. Se o dispositivo não suportar o framebuffer, mantém a superfície original.
+
 ### Baked lighting
 
 `src/game/baked-lighting.ts` projeta, uma vez durante o carregamento, os triângulos dos objetos estáticos na direção do sol sobre uma atlas de 1024×1024. Um mapa guarda visibilidade solar e oclusão ambiente; o outro aproxima a luz difusa refletida. Usa UVs secundárias (`uv1`), independentes das texturas dos materiais. O cenário normal e o desafio têm bakes separados, reutilizados durante a sessão. Não é uma simulação de iluminação global por path tracing: é uma aproximação determinística, leve e adequada à escala do jogo.
 
 As árvores, montanhas e estruturas fixas não precisam de recalcular as suas sombras em cada frame. Os carros e o relevo físico continuam com sombras dinâmicas; os gráficos reduzidos mantêm a iluminação pré-calculada, sem o custo desse passe de sombras em tempo real.
 
-Os materiais emissivos usam `MeshStandardMaterial.emissive` para faróis, travões, letreiro, checkpoints e objetos de competição. Os halos são sprites aditivos com uma textura radial de 64×64 gerada por código, sem pós-processamento global. O brilho dos travões reage ao comando de travagem local; os checkpoints continuam a usar o estado real da corrida. Os gráficos reduzidos desativam os halos, mas mantêm as cores e os materiais emissivos.
+Os materiais emissivos usam `MeshStandardMaterial.emissive` para faróis, travões, letreiro, checkpoints e objetos de competição. Os halos locais são sprites aditivos com uma textura radial de 64×64 gerada por código. O brilho dos travões reage ao comando de travagem local; os checkpoints continuam a usar o estado real da corrida. Os gráficos reduzidos desativam os halos, mas mantêm as cores e os materiais emissivos.
+
+### Motion blur
+
+`src/game/motion-blur.ts` calcula um vetor de movimento entre as matrizes da câmara atual e anterior. A partir de 24 km/h, cinco amostras do framebuffer espalham o movimento no sentido calculado, com intensidade gradual e limite máximo. A profundidade aproximada favorece o asfalto próximo e a caixa projetada do carro protege a sua nitidez. A interface continua separada da cena 3D. A câmara livre, reinícios, gráficos reduzidos e dispositivos sem cópia de framebuffer ficam sem este efeito. É uma aproximação de movimento da câmara em screen space, não um motion blur por objeto com vetores de velocidade e profundidade reais.
+
+### Bloom seletivo
+
+`src/game/bloom.ts` desenha uma máscara de emissão a resolução reduzida (máximo de 512 px no lado maior), mantendo a profundidade dos objetos opacos. Dois filtros gaussianos, horizontal e vertical, espalham o brilho dos faróis, travões, checkpoints ativos, letreiro e recolhas; o resultado é somado à imagem final. O céu, a relva e as superfícies iluminadas não entram na máscara. Usa dois render targets RGBA8 sem MSAA, sem dependências adicionais nem iluminação dinâmica. A qualidade reduzida desativa o pós-processamento; se o framebuffer não for suportado, mantém a renderização normal e os halos locais. A validação de desempenho em dispositivos físicos continua pendente.
 
 Os veículos continuam a ser criados em `jeep.ts`, `trail-models.ts` e `gt3-model.ts`, usando as dimensões físicas de cada carro. A garagem usa imagens transparentes renderizadas a partir desses mesmos modelos. Para as regenerar, executa `npm run preview:vehicles`, abre http://127.0.0.1:4174, escolhe cada carro e guarda o PNG correspondente em `assets/menu/`. O estúdio funciona apenas no computador local.
 

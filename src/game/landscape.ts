@@ -4,6 +4,8 @@ import { challengeSamples } from './challenge-course';
 import { terrainHeightAt, trail } from './terrain';
 import { PaintedMesh, RallyLook, seededRandom } from './visual-theme';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
+import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
+import { addDisplacedMountain, displaceBrush } from './noise-displacement';
 
 type Point = [number, number, number];
 type Location = { x: number; z: number };
@@ -68,29 +70,6 @@ function createGround(boundary: number) {
   return mesh;
 }
 
-function mountain(builder: PaintedMesh, x: number, z: number, radius: number, height: number, random: () => number) {
-  const count = 11;
-  const lower: Point[] = [];
-  const upper: Point[] = [];
-  const rotation = random() * Math.PI;
-  const peak: Point = [x + (random() - .5) * radius * .55, height, z + (random() - .5) * radius * .55];
-  for (let i = 0; i < count; i++) {
-    const angle = rotation + i * Math.PI * 2 / count;
-    const r = radius * (.86 + random() * .14);
-    lower.push([x + Math.cos(angle) * r, .003, z + Math.sin(angle) * r]);
-    upper.push([x + Math.cos(angle) * r * (.40 + random() * .18), height * (.36 + random() * .18), z + Math.sin(angle) * r * (.40 + random() * .18)]);
-  }
-  const ochre = new THREE.Color('#888d62');
-  const stone = new THREE.Color('#71827c');
-  for (let i = 0; i < count; i++) {
-    const j = (i + 1) % count;
-    const face = ochre.clone().lerp(stone, random() * .5);
-    builder.triangle(lower[i], upper[i], lower[j], face);
-    builder.triangle(upper[i], upper[j], lower[j], face.clone().lerp(stone, .4));
-    builder.triangle(upper[i], peak, upper[j], stone.clone().lerp(new THREE.Color('#a7ae9b'), random() * .33));
-  }
-}
-
 function createHorizon() {
   const random = seededRandom(7601);
   const builder = new PaintedMesh();
@@ -106,17 +85,17 @@ function createHorizon() {
   for (const [x, z] of ranges) {
     const radius = 19 + random() * 12;
     if (!clearOfRoutes(x, z, radius + 3)) continue;
-    mountain(builder, x, z, radius, 10 + random() * 19, random);
+    addDisplacedMountain(builder, x, z, radius, 10 + random() * 19, Math.floor(random() * 100000));
   }
   return builder.mesh('Serra facetada');
 }
 
-function createVegetation() {
+function createVegetation(instanced: boolean) {
   const random = seededRandom(821);
-  const trees = new PaintedMesh(); const scrub = new PaintedMesh();
+  const trunks: StaticInstance[] = []; const crowns: StaticInstance[] = []; const shrubs: StaticInstance[] = [];
   const cone = new THREE.ConeGeometry(1, 1, 7);
   const trunk = new THREE.CylinderGeometry(.8, 1, 1, 5);
-  const brush = new THREE.IcosahedronGeometry(1, 0);
+  const brush = displaceBrush(new THREE.IcosahedronGeometry(1, 0));
   const treeCentres: Location[] = [];
   for (let x = -258; x <= 232; x += 8) for (let z = -222; z <= 222; z += 8) {
     const px = x + (random() - .5) * 6; const pz = z + (random() - .5) * 6;
@@ -127,24 +106,33 @@ function createVegetation() {
       const base = terrainHeightAt(px, pz);
       const yaw = random() * Math.PI;
       const green = new THREE.Color('#304f42').lerp(new THREE.Color('#57724b'), random() * .7);
-      trees.primitive(trunk, [px, base + height * .32, pz], [height * .035, height * .64, height * .035], '#5d5542', yaw);
+      trunks.push({ position: [px, base + height * .32, pz], scale: [height * .035, height * .64, height * .035], color: '#5d5542', yaw });
       for (let layer = 0; layer < 3; layer++) {
         const size = height * (.29 - layer * .06);
-        trees.primitive(cone, [px, base + height * (.43 + layer * .19), pz], [size, height * .48, size], green.clone().multiplyScalar(1 + layer * .09), yaw + layer * .33);
+        crowns.push({ position: [px, base + height * (.43 + layer * .19), pz], scale: [size, height * .48, size], color: green.clone().multiplyScalar(1 + layer * .09), yaw: yaw + layer * .33 });
       }
       treeCentres.push({ x: px, z: pz });
     } else if (random() < .27) {
       const y = terrainHeightAt(px, pz);
       const size = .22 + random() * .33;
-      scrub.primitive(brush, [px, y + size * .30, pz], [size, size * .39, size * .72], random() < .4 ? '#b5a16f' : '#536c46', random() * Math.PI);
+      shrubs.push({ position: [px, y + size * .30, pz], scale: [size, size * .39, size * .72], color: random() < .4 ? '#b5a16f' : '#536c46', yaw: random() * Math.PI });
     }
   }
+  if (instanced) {
+    const pines = new THREE.Group(); pines.name = 'Pinheiros low-poly';
+    pines.userData.centres = treeCentres;
+    pines.add(createInstancedBatch('Troncos instanciados', trunk, trunks), createInstancedBatch('Copas instanciadas', cone, crowns));
+    return [pines, createInstancedBatch('Vegetação rasteira', brush, shrubs)] as const;
+  }
+  // Equivalent CPU-batched fallback for devices without ANGLE/WebGL2 instancing.
+  const trees = new PaintedMesh(); const scrub = new PaintedMesh();
+  for (const item of trunks) trees.primitive(trunk, item.position, item.scale, item.color, item.yaw);
+  for (const item of crowns) trees.primitive(cone, item.position, item.scale, item.color, item.yaw);
+  for (const item of shrubs) scrub.primitive(brush, item.position, item.scale, item.color, item.yaw);
   trunk.dispose(); cone.dispose(); brush.dispose();
   const pines = trees.mesh('Pinheiros low-poly');
-  const shrubs = scrub.mesh('Vegetação rasteira');
-  // No shadow pass for distant foliage; reduced graphics hides the entire group.
   pines.userData.centres = treeCentres;
-  return [pines, shrubs];
+  return [pines, scrub.mesh('Vegetação rasteira')] as const;
 }
 
 function createClouds() {
@@ -163,16 +151,16 @@ function createClouds() {
 }
 
 /** Low-poly landscape uses no imported assets or physics bodies. */
-export function createLandscape(boundary = 4010, textures?: ProceduralTextures) {
+export function createLandscape(boundary = 4010, textures?: ProceduralTextures, instanced = false) {
   const ground = createGround(boundary);
   const scenery = new THREE.Group();
   scenery.name = 'Paisagem procedural';
   const mountains = createHorizon();
-  const [trees, shrubs] = createVegetation();
+  const [trees, shrubs] = createVegetation(instanced);
   if (textures) {
     textureMesh(ground, textures, 'grass', 5.4, 'ground');
     textureMesh(mountains, textures, 'stone', 12);
-    textureMesh(trees, textures, 'foliage', 1.5);
+    trees.traverse(object => { if (object instanceof THREE.Mesh) textureMesh(object, textures, 'foliage', 1.5); });
     textureMesh(shrubs, textures, 'grass', .8);
   }
   scenery.add(mountains, trees, shrubs, createClouds());

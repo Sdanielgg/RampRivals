@@ -6,8 +6,9 @@ import { blockLabel } from './block-label';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
 import { emissiveMaterial } from './emissive';
 import { markBakedReceiver } from './baked-lighting';
+import { createInstancedBatch } from './gpu-instancing';
 
-export function createRaceTrack(textures?: ProceduralTextures) {
+export function createRaceTrack(textures?: ProceduralTextures, instanced = false) {
   const group = new THREE.Group(); group.name = 'Circuito da Serra';
   const asphalt = new THREE.MeshStandardMaterial({ color: RallyLook.asphalt, roughness: 0.95 });
   const white = new THREE.MeshStandardMaterial({ color: RallyLook.ivory, roughness: 0.8 });
@@ -50,10 +51,17 @@ export function createRaceTrack(textures?: ProceduralTextures) {
   ribbon(-half + 0.15, -half + 0.27, 0.02, white);
   ribbon(half - 0.27, half - 0.15, 0.02, white);
 
-  // Bake static boxes into one mesh per material. This keeps draw calls low and
-  // works with native Expo Go contexts that do not expose WebGL instancing.
+  // Repeated rails use a single GPU geometry when supported; the CPU batch is the fallback.
   function coloredBoxes(name: string, items: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number; color: string }[]) {
-    const cube = new THREE.BoxGeometry(1, 1, 1); const attribute = cube.getAttribute('position');
+    const cube = new THREE.BoxGeometry(1, 1, 1);
+    if (instanced && name === 'Barreiras do circuito') {
+      const mesh = createInstancedBatch(name, cube, items.map(item => ({
+        position: [item.x, item.y, item.z], scale: [item.w, item.h, item.d], color: item.color, yaw: item.yaw,
+      })), .9);
+      if (textures) textureMesh(mesh, textures, 'concrete', 1.5);
+      group.add(mesh); return mesh;
+    }
+    const attribute = cube.getAttribute('position');
     const positions: number[] = []; const colors: number[] = []; const indices: number[] = [];
     const transform = new THREE.Object3D(); const vertex = new THREE.Vector3();
     for (const item of items) {

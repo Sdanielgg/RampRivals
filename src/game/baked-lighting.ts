@@ -42,21 +42,31 @@ function projectCasters(casters: THREE.Mesh[], size: number) {
     const positions = mesh.geometry.getAttribute('position');
     const indices = mesh.geometry.getIndex();
     if (!positions) continue;
-    const projected: UV[] = []; const footprint: UV[] = []; const height: number[] = [];
-    for (let i = 0; i < positions.count; i++) {
-      point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
-      projected.push(atlasPoint(point.x + sunProjection.x * point.y, point.z + sunProjection.z * point.y, size));
-      footprint.push(atlasPoint(point.x, point.z, size));
-      height.push(point.y);
-    }
-    const count = indices ? indices.count : positions.count;
-    for (let i = 0; i + 2 < count; i += 3) {
-      const a = indices ? indices.getX(i) : i;
-      const b = indices ? indices.getX(i + 1) : i + 1;
-      const c = indices ? indices.getX(i + 2) : i + 2;
-      if (Math.max(height[a], height[b], height[c]) < .16) continue;
-      rasterise(shadow, size, projected[a], projected[b], projected[c]);
-      rasterise(contact, size, footprint[a], footprint[b], footprint[c]);
+    // Expand each instance transform only during the bake, never into GPU vertex buffers.
+    const instanceMatrix = new THREE.Matrix4(); const worldMatrix = new THREE.Matrix4();
+    const instanced = mesh instanceof THREE.InstancedMesh;
+    const copies = instanced ? mesh.count : 1;
+    for (let instance = 0; instance < copies; instance++) {
+      if (instanced) {
+        mesh.getMatrixAt(instance, instanceMatrix);
+        worldMatrix.multiplyMatrices(mesh.matrixWorld, instanceMatrix);
+      } else worldMatrix.copy(mesh.matrixWorld);
+      const projected: UV[] = []; const footprint: UV[] = []; const height: number[] = [];
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(worldMatrix);
+        projected.push(atlasPoint(point.x + sunProjection.x * point.y, point.z + sunProjection.z * point.y, size));
+        footprint.push(atlasPoint(point.x, point.z, size));
+        height.push(point.y);
+      }
+      const count = indices ? indices.count : positions.count;
+      for (let i = 0; i + 2 < count; i += 3) {
+        const a = indices ? indices.getX(i) : i;
+        const b = indices ? indices.getX(i + 1) : i + 1;
+        const c = indices ? indices.getX(i + 2) : i + 2;
+        if (Math.max(height[a], height[b], height[c]) < .16) continue;
+        rasterise(shadow, size, projected[a], projected[b], projected[c]);
+        rasterise(contact, size, footprint[a], footprint[b], footprint[c]);
+      }
     }
   }
   return { shadow, contact };
@@ -182,4 +192,3 @@ export function applyBakedLighting(root: THREE.Object3D, baked: BakedLighting) {
     }
   });
 }
-

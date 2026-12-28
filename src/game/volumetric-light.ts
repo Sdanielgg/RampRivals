@@ -25,6 +25,7 @@ const scattering = `
   uniform sampler2D sceneMask;
   uniform sampler2D sunAtlas;
   uniform sampler2D noiseMap;
+  uniform float mistScale;
   uniform vec2 wind;
   uniform mat4 inverseProjection;
   uniform mat4 cameraWorld;
@@ -68,7 +69,7 @@ const scattering = `
       vec3 p = origin + rayWorld * ((from + to) * 0.5);
       // Coherent world-space mist pockets drift with the same wind as the cloud layer.
       float mist = texture2D(noiseMap, (p.xz + p.y * vec2(0.4, -0.17)) * 0.018 + wind * 2.0).g;
-      float density = 0.026 * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y)
+      float density = 0.026 * mistScale * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y)
         * mix(0.50, 1.60, mist);
       float extinction = 1.0 - exp(-density * (to - from));
       light += transmittance * extinction * sunlight(p);
@@ -105,7 +106,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
       inverseProjection: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() },
       atlasBounds: { value: new THREE.Vector4(bakeBounds.minX, bakeBounds.minZ,
         bakeBounds.maxX - bakeBounds.minX, bakeBounds.maxZ - bakeBounds.minZ) },
-      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() },
+      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},
     },
     vertexShader: vertex, fragmentShader: scattering, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -122,6 +123,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
   const screenCamera = new THREE.Camera();
   let checked = false; let supported = true; let ready = false;
   return {
+    setMistScale(scale:number){march.uniforms.mistScale.value=THREE.MathUtils.clamp(scale,0,1.5);},
     prepare(mask: THREE.WebGLRenderTarget, camera: THREE.Camera, atlas: THREE.Texture) {
       ready = false;
       if (!supported) return;

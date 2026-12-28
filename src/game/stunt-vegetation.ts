@@ -12,7 +12,7 @@ const names:Record<PlantKind,string>={
   fern:'Fetos de sombra',shrub:'Arbustos de folha larga',heather:'Urze florida',wildflowers:'Flores silvestres',
 };
 export const vegetationDistance:Record<PlantKind,[number,number]>={
-  grass:[58,32],dryGrass:[65,34],tallGrass:[90,52],fern:[76,42],shrub:[150,95],heather:[104,62],wildflowers:[62,31],
+  grass:[108,58],dryGrass:[118,64],tallGrass:[150,86],fern:[125,72],shrub:[238,155],heather:[170,99],wildflowers:[102,54],
 };
 const footprint:Record<PlantKind,number>={grass:.65,dryGrass:.65,tallGrass:.65,fern:.8,shrub:.8,heather:.52,wildflowers:.48};
 
@@ -92,7 +92,11 @@ export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures
         for(let i=0;i<items.length;i++){
           if(reduced&&(kind==='grass'||kind==='dryGrass'||kind==='wildflowers')&&i%2===1)continue;
           const [x,,z]=items[i].position;
-          if((x-position.x)**2+(z-position.z)**2<=distance**2)indices.push(i);
+          const d2=(x-position.x)**2+(z-position.z)**2;
+          const fine=kind==='grass'||kind==='dryGrass'||kind==='wildflowers';
+          // Distant fine vegetation remains visible with a stable thinned layer rather than every blade.
+          if(fine&&d2>(reduced?30:58)**2&&i%3!==0)continue;
+          if(d2<=distance**2)indices.push(i);
         }
         const same=indices.length===lastCount&&indices.every((v,i)=>previous[i]===v);
         if(same)return;

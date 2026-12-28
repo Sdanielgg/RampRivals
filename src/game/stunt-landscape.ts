@@ -8,7 +8,7 @@ import { treeSpecies,treeDimensions,type TreeSpecies } from './tree-geometry';
 import { createTreeLOD } from './tree-lod';
 import { addStuntVegetation } from './stunt-vegetation';
 
-export const stuntGroundGrid = { size: 1120, divisions: 112, centerX: 650 } as const;
+export const stuntGroundGrid = { size: 1440, divisions: 144, centerX: 650 } as const;
 
 function distanceFromCourse(x: number, z: number) {
   let nearest = Infinity;
@@ -18,10 +18,12 @@ function distanceFromCourse(x: number, z: number) {
 
 /** Coherent vertex displacement in meadow areas; zero within the playable corridor. */
 export function stuntMeadowHeight(x: number, z: number) {
-  const envelope = THREE.MathUtils.smoothstep(distanceFromCourse(x, z), 32, 70);
+  const distance=distanceFromCourse(x,z);
+  const envelope = THREE.MathUtils.smoothstep(distance, 32, 70);
   const hills = .5 + .5 * displacementNoise(x * .033, 0, z * .033, 419);
   const detail = .5 + .5 * displacementNoise(x * .12, 0, z * .12, 503);
-  return -.025 + envelope * (hills * 2.2 + detail * .55);
+  const foothills=THREE.MathUtils.smoothstep(distance,95,260)*(6+11*(.5+.5*displacementNoise(x*.018,0,z*.018,834)));
+  return -.025 + envelope * (hills * 2.2 + detail * .55) + foothills;
 }
 
 /** Match the exact triangles of the decorative ground grid for planted scenery. */

@@ -22,7 +22,8 @@ import { economyHeightAt } from './economy-course';
 import { graphicQuality } from './interface-config';
 import { createLandscape } from './landscape';
 import { RallyLook, sunOffset as daylightOffset } from './visual-theme';
-import { createSky } from './sky';
+import { createSky,applySkyProfile } from './sky';
+import { courseWeather } from './course-weather';
 import { createHdrEnvironment } from './hdr-sky';
 import { createAtmosphereNoise } from './atmosphere-noise';
 import { createProceduralTextures, textureMesh } from './procedural-textures';
@@ -53,6 +54,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const scene = new THREE.Scene();
   const atmosphere = createAtmosphereNoise();
   const hdri = createHdrEnvironment(renderer); scene.environment = hdri?.environment ?? null;
+  let stuntHdri:ReturnType<typeof createHdrEnvironment>|undefined;
   const sky = createSky(atmosphere, hdri?.image ?? null); scene.add(sky);
   const textures = createProceduralTextures();
   const gpuInstancing = supportsGPUInstancing(renderer);
@@ -73,7 +75,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const fog = new THREE.FogExp2(RallyLook.sky, graphicQuality.normalFogDensity); scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(54, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
   surfaceParticles.setViewport(gl.drawingBufferHeight,camera.fov);
-  scene.add(new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8));
+  const hemisphere=new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8);scene.add(hemisphere);
   const sun = new THREE.DirectionalLight('#fff0cb', 3.2);
   sun.position.set(...daylightOffset); sun.castShadow = true;
   sun.shadow.mapSize.set(graphicQuality.shadowMapSize, graphicQuality.shadowMapSize);
@@ -197,10 +199,23 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   function removeModel(model: ReturnType<typeof createJeep>) {
     const objects = [model.body, ...model.wheels]; scene.remove(...objects); disposeObjects(objects);
   }
+  function applyCourseWeather(stunt:boolean) {
+    if(stunt&&stuntHdri===undefined)stuntHdri=createHdrEnvironment(renderer,'stunt');
+    const selected=stunt?stuntHdri:hdri;
+    const weather=courseWeather(stunt,reducedGraphics);
+    applySkyProfile(sky,stunt?'stunt':'serra',selected?.image??null,reducedGraphics);
+    scene.environment=reducedGraphics?null:selected?.environment??null;
+    fog.color.set(weather.fogColor);fog.density=weather.fogDensity;
+    renderer.setClearColor(weather.fogColor);
+    sun.color.set(weather.sunColor);sun.intensity=weather.sunIntensity;hemisphere.color.set(weather.hemiSky);
+    bloom.setMistScale(weather.mistScale);
+    camera.far=weather.far;camera.updateProjectionMatrix();
+  }
   function releaseChallenge() {
     surfaceParticles.clear();
     if (!challengeScene) return;
     scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;
+    applyCourseWeather(false);
     landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = true;
     decoration.visible = !reducedGraphics;
     staticReceivers.forEach(root => applyBakedLighting(root, baseLighting));
@@ -368,8 +383,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
       surfaceParticles.setReduced(reduced);
       decoration.visible = !reduced && !(challengeScene && challenge.status().courseId === 'stunt');
-      sky.material.uniforms.cloudAmount.value = reduced ? 0 : 1;
-      scene.environment = reduced ? null : hdri?.environment ?? null;
+      applyCourseWeather(!!challengeScene && challenge.status().courseId==='stunt');
       for (const name of ['Vegetação rasteira']) {
         const detail = landscape.scenery.getObjectByName(name); if (detail) detail.visible = !reduced;
       }
@@ -377,8 +391,6 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       scene.traverse(object => {
         if (object.userData.isGlow) object.visible = !reduced && object.userData.glowActive !== false;
       });
-      fog.density = reduced ? graphicQuality.reducedFogDensity : graphicQuality.normalFogDensity;
-      camera.far = reduced ? graphicQuality.reducedFar : graphicQuality.normalFar; camera.updateProjectionMatrix();
       if (reduced && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     },
     setPreferredColor(color: string | null) { preferredColor = color; },
@@ -445,6 +457,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       physics.reset(localCourse(courseId).spawn); frameInfo.challenge = challenge.start(id);
       challengeScene = courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures);
       scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
+      applyCourseWeather(courseId==='stunt');
       const courseCasters = collectStaticCasters(challengeScene.group);
       const lighting = courseId === 'stunt'
         ? (stuntLighting ??= createBakedLighting(courseCasters, 'stunt', stuntBakeBounds))
@@ -481,7 +494,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
       baseLighting.dispose(); challengeLighting?.dispose(); stuntLighting?.dispose();
-      scene.environment = null; hdri?.dispose(); atmosphere.dispose(); textures.dispose(); renderer.dispose(); physics.dispose();
+      scene.environment = null; hdri?.dispose(); stuntHdri?.dispose(); atmosphere.dispose(); textures.dispose(); renderer.dispose(); physics.dispose();
     },
   };
 }

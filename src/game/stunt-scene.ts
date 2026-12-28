@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { stuntCourse, stuntLength, stuntFeatures, stuntGates, stuntHeightAt, stuntPointAt, stuntRails, stuntRoadSamples, stuntTerrains, stuntTileSize, clearOfStuntRoute } from './stunt-course';
+import { stuntCourse, stuntLength, stuntFeatures, stuntGates, stuntHeightAt, stuntPointAt, stuntRails, stuntRoadSamples, stuntTerrains, stuntTileSize } from './stunt-course';
 import { PaintedMesh, RallyLook } from './visual-theme';
-import { addDisplacedMountain, displacementNoise } from './noise-displacement';
+import { displacementNoise } from './noise-displacement';
+import { addStuntMountains } from './stunt-mountains';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { textureMesh, applySurfaceMaps, projectUV, type ProceduralTextures } from './procedural-textures';
 import { glowSprite, setGlowActive } from './emissive';
@@ -129,13 +130,9 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   const markings=warning.mesh('Marcações de salto e partida'); markings.material.side=THREE.DoubleSide; markings.receiveShadow=true;markBakedReceiver(markings);group.add(markings);
 
   // The new map has its own silhouette and forestry; no scenery lies over the driving corridor.
-  const mountains=new PaintedMesh();
-  const mountainCenters=[[365,-180,50,37],[345,40,65,46],[365,265,50,31],[520,-312,54,34],[700,-320,68,46],
-    [865,-300,47,38],[945,-170,59,42],[950,55,64,47],[927,290,50,35],[680,325,67,48],[475,325,48,35],
-    [610,-65,56,29],[702,83,56,36]];
-  mountainCenters.forEach(([x,z,r,h],i)=>{if(clearOfStuntRoute(x,z,r+17))addDisplacedMountain(mountains,x,z,r,h,131+i*29);});
-  const mountainsMesh=mountains.mesh('Serra dos Cumes');mountainsMesh.castShadow=true;mountainsMesh.receiveShadow=true;textureMesh(mountainsMesh,textures,'stone',12);group.add(mountainsMesh);
-  const updateLandscape=addStuntLandscape(group,textures,instanced,mountainCenters);
+  const mountains=addStuntMountains(group,textures,instanced);
+  const updatePlants=addStuntLandscape(group,textures,instanced,mountains.mountains);
+  const updateLandscape=(position:THREE.Vector3,reduced:boolean)=>{mountains.update(position,reduced);updatePlants(position,reduced);};
   // A branded gantry on flat ground; checkpoint side lights leave the jumps unobstructed.
   const finish=stuntPointAt(18);
   const gantry=new THREE.Group();gantry.position.set(finish.x,0,finish.z);gantry.rotation.y=Math.atan2(-finish.dx,-finish.dz);group.add(gantry);

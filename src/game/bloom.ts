@@ -205,6 +205,7 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
   return {
     resize,
     setReduced(reduced: boolean) { enabled = !reduced; },
+    setMistScale(scale:number){volume.setMistScale(scale);},
     render(scene: THREE.Scene, camera: THREE.Camera, atlas?: THREE.Texture) {
       volume.reset();
       const hasBloom = enabled && supported && buildMask(scene, camera, atlas);

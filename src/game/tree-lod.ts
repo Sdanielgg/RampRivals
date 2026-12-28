@@ -3,7 +3,7 @@ import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { createTreeGeometry, treeSpecies, type TreeSpecies } from './tree-geometry';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
 
-export const treeLOD = { near: 86, reduced: 40, far: 292, reducedFar: 192, hysteresis: 9, moveThreshold: 5 } as const;
+export const treeLOD = { near: 86, reduced: 40, far: 435, reducedFar: 305, hysteresis: 9, moveThreshold: 5 } as const;
 const names:Record<TreeSpecies,[string,string]>={
   pine:['Troncos e ramos','Pinheiros da serra'],
   oak:['Troncos de carvalho','Carvalhos'],

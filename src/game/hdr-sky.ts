@@ -5,11 +5,16 @@ export const hdrSkySettings = { width: 512, height: 256, intensity: .34, sunRadi
 export const skySun = { angularRadius: .021, haloRadius: .15 } as const;
 export const skyPalette = { horizon: RallyLook.sky, zenith: '#84b7cf', sunlight: '#fff3c9', ground: '#49564a' } as const;
 
-const horizon = new THREE.Color(skyPalette.horizon);
-const zenith = new THREE.Color(skyPalette.zenith);
-const sunlight = new THREE.Color(skyPalette.sunlight);
-const ground = new THREE.Color(skyPalette.ground);
-const solarRadiance = sunlight.clone().multiplyScalar(hdrSkySettings.sunRadiance);
+// Two coherent atmospheric profiles: default Sierra scenery and the clear Cumes day.
+export const skyProfiles = {
+  serra: { ...skyPalette, gradientHeight: .8, haloStrength: .36, cloudAmount: 1 },
+  stunt: { horizon: '#82c6ee', zenith: '#287cc7', sunlight: '#fffae7', ground: '#52624b', gradientHeight: .52, haloStrength: .19, cloudAmount: .31 },
+} as const;
+export type SkyProfileId = keyof typeof skyProfiles;
+const profileColors = Object.fromEntries(Object.entries(skyProfiles).map(([id,p])=>[id,{
+  horizon:new THREE.Color(p.horizon),zenith:new THREE.Color(p.zenith),sunlight:new THREE.Color(p.sunlight),ground:new THREE.Color(p.ground),
+  solarRadiance:new THREE.Color(p.sunlight).multiplyScalar(hdrSkySettings.sunRadiance),
+}])) as Record<SkyProfileId,{horizon:THREE.Color;zenith:THREE.Color;sunlight:THREE.Color;ground:THREE.Color;solarRadiance:THREE.Color}>;
 const sun = new THREE.Vector3(...sunOffset).normalize();
 
 /** Equirectangular convention matches Three's equirectUv and PMREM generator. */
@@ -20,33 +25,37 @@ export function hdriDirection(u: number, v: number, result = new THREE.Vector3()
   return result.set(horizontal * Math.cos(phi), Math.sin(elevation), horizontal * Math.sin(phi));
 }
 
-export function sampleHdrSky(direction: THREE.Vector3, color = new THREE.Color()) {
+export function sampleHdrSky(direction: THREE.Vector3, color = new THREE.Color(), profile: SkyProfileId = 'serra') {
+  const {horizon,zenith,sunlight,ground,solarRadiance}=profileColors[profile];
+  const settings=skyProfiles[profile];
   if (direction.y < 0) color.copy(horizon).lerp(ground, THREE.MathUtils.smoothstep(-direction.y, 0, .35));
-  else color.copy(horizon).lerp(zenith, THREE.MathUtils.smoothstep(direction.y, 0, .8));
+  else color.copy(horizon).lerp(zenith, THREE.MathUtils.smoothstep(direction.y, 0, settings.gradientHeight));
   const angle = direction.distanceTo(sun);
-  const glow = (1 - THREE.MathUtils.smoothstep(angle, skySun.angularRadius, skySun.haloRadius)) * .36;
+  const glow = (1 - THREE.MathUtils.smoothstep(angle, skySun.angularRadius, skySun.haloRadius)) * settings.haloStrength;
   const disk = 1 - THREE.MathUtils.smoothstep(angle, skySun.angularRadius * .92, skySun.angularRadius * 1.08);
   // Sun pixels store radiance well above 1.0; this is a real linear HDR image, not LDR.
   return color.lerp(sunlight, glow).lerp(solarRadiance, disk).multiplyScalar(hdrSkySettings.intensity);
 }
 
-let pixels: Uint16Array<ArrayBuffer> | undefined;
-export function createHdrSkyTexture() {
+const skyPixels = new Map<SkyProfileId,Uint16Array<ArrayBuffer>>();
+export function createHdrSkyTexture(profile:SkyProfileId='serra') {
   const { width, height } = hdrSkySettings;
+  let pixels=skyPixels.get(profile);
   if (!pixels) {
     pixels = new Uint16Array(width * height * 4);
     const direction = new THREE.Vector3(); const color = new THREE.Color();
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      sampleHdrSky(hdriDirection((x + .5) / width, (y + .5) / height, direction), color);
+      sampleHdrSky(hdriDirection((x + .5) / width, (y + .5) / height, direction), color, profile);
       const i = (y * width + x) * 4;
       pixels[i] = THREE.DataUtils.toHalfFloat(color.r);
       pixels[i + 1] = THREE.DataUtils.toHalfFloat(color.g);
       pixels[i + 2] = THREE.DataUtils.toHalfFloat(color.b);
       pixels[i + 3] = THREE.DataUtils.toHalfFloat(1);
     }
+    skyPixels.set(profile,pixels);
   }
   const image = new THREE.DataTexture(pixels, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
-  image.name = 'Ramp Rivals / procedural HDRI 360';
+  image.name = 'Ramp Rivals / procedural HDRI 360 / '+profile;
   image.mapping = THREE.EquirectangularReflectionMapping;
   image.colorSpace = THREE.LinearSRGBColorSpace;
   image.wrapS = THREE.RepeatWrapping; image.wrapT = THREE.ClampToEdgeWrapping;
@@ -58,7 +67,7 @@ export function createHdrSkyTexture() {
 /** PMREM prefilters HDR radiance for PBR diffuse/specular lighting at different roughness.
  * The cubemap is built once. Unsupported mobile framebuffers retain the original procedural sky.
  */
-export function createHdrEnvironment(renderer: THREE.WebGLRenderer) {
+export function createHdrEnvironment(renderer: THREE.WebGLRenderer, profile:SkyProfileId='serra') {
   const extensions = renderer.extensions;
   if (!renderer.capabilities || !extensions) return null;
   const supported = renderer.capabilities.isWebGL2
@@ -81,14 +90,14 @@ export function createHdrEnvironment(renderer: THREE.WebGLRenderer) {
     renderer.setRenderTarget(probe);
     if (!complete()) return null;
     renderer.setRenderTarget(previous);
-    image = createHdrSkyTexture();
+    image = createHdrSkyTexture(profile);
     generator = new THREE.PMREMGenerator(renderer);
     environment = generator.fromEquirectangular(image);
     renderer.setRenderTarget(environment);
     if (!complete() || (typeof gl.getError === 'function' && gl.getError() !== gl.NO_ERROR)) {
       environment.dispose(); image.dispose(); return null;
     }
-    environment.texture.name = 'Ramp Rivals / prefiltered HDRI';
+    environment.texture.name = 'Ramp Rivals / prefiltered HDRI / '+profile;
     const source = image; const target = environment;
     return {
       image: source, environment: target.texture,

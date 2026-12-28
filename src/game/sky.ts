@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sunOffset } from './visual-theme';
-import { hdrSkySettings, skyPalette, skySun } from './hdr-sky';
+import { hdrSkySettings, skyPalette, skySun, skyProfiles, type SkyProfileId } from './hdr-sky';
 import type { AtmosphereNoise } from './atmosphere-noise';
 
 export { skySun } from './hdr-sky';
@@ -13,6 +13,7 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
       zenith: { value: new THREE.Color(skyPalette.zenith) },
       sunlight: { value: new THREE.Color(skyPalette.sunlight) },
       sunDirection: { value: new THREE.Vector3(...sunOffset).normalize() },
+      gradientHeight: {value:skyProfiles.serra.gradientHeight}, haloStrength:{value:skyProfiles.serra.haloStrength},
       diskRadius: { value: skySun.angularRadius },
       haloRadius: { value: skySun.haloRadius },
       noiseMap: { value: atmosphere.map }, wind: { value: atmosphere.wind }, cloudAmount: { value: 1 },
@@ -32,6 +33,8 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
       uniform vec3 zenith;
       uniform vec3 sunlight;
       uniform vec3 sunDirection;
+      uniform float gradientHeight;
+      uniform float haloStrength;
       uniform float diskRadius;
       uniform float haloRadius;
       uniform sampler2D noiseMap;
@@ -43,10 +46,10 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
       varying vec3 vDirection;
       void main() {
         vec3 direction = normalize(vDirection);
-        vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.8, direction.y));
+        vec3 sky = mix(horizon, zenith, smoothstep(0.0, gradientHeight, direction.y));
         // Chord distance is stable at tiny angles and avoids acos at the sun centre.
         float angle = length(direction - sunDirection);
-        float glow = (1.0 - smoothstep(diskRadius, haloRadius, angle)) * 0.36;
+        float glow = (1.0 - smoothstep(diskRadius, haloRadius, angle)) * haloStrength;
         float disk = 1.0 - smoothstep(diskRadius * 0.92, diskRadius * 1.08, angle);
         if (hdrEnabled > 0.5) {
           vec2 hdriUv = vec2(atan(direction.z, direction.x) / 6.2831853 + 0.5,
@@ -87,4 +90,12 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
   sky.renderOrder = -1000;
   sky.userData.isSky = true;
   return sky;
+}
+/** Change atmospheric shader and actual prefiltered HDRI together. */
+export function applySkyProfile(sky:ReturnType<typeof createSky>, profile:SkyProfileId, image:THREE.Texture|null, reduced:boolean) {
+  const p=skyProfiles[profile], uniforms=sky.material.uniforms;
+  uniforms.horizon.value.set(p.horizon);uniforms.zenith.value.set(p.zenith);uniforms.sunlight.value.set(p.sunlight);
+  uniforms.gradientHeight.value=p.gradientHeight;uniforms.haloStrength.value=p.haloStrength;
+  uniforms.cloudAmount.value=reduced?0:p.cloudAmount;
+  uniforms.hdrImage.value=image;uniforms.hdrEnabled.value=image?1:0;
 }

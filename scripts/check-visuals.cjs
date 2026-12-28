@@ -545,6 +545,28 @@ assert(hdrMax>2 && hdrMax<=hdrSkySettings.sunRadiance,'Encoded half-float image 
 const hdrSky=createSky(atmosphere,sourceHdr);
 assert.equal(hdrSky.material.uniforms.hdrImage.value,sourceHdr);assert.equal(hdrSky.material.uniforms.hdrEnabled.value,1);
 assert(hdrSky.material.fragmentShader.includes('texture2D(hdrImage, hdriUv)'));
+const {applySkyProfile}=load('sky'),{skyProfiles}=load('hdr-sky'),{courseWeather}=load('course-weather');
+const clearHdr=createHdrSkyTexture('stunt');
+const skyRay=new THREE.Vector3(.3,.4,-.8).normalize();
+const originalSky=sampleHdrSky(skyRay),clearSky=sampleHdrSky(skyRay,new THREE.Color(),'stunt');
+assert(clearSky.b/clearSky.r>originalSky.b/originalSky.r*1.35,'Clear Cumes sky is substantially bluer');
+assert.notDeepEqual(clearHdr.image.data.slice(120000,120064),sourceHdr.image.data.slice(120000,120064),'Distinct HDR radiance, not only a flat sky tint');
+assert(sampleHdrSky(sunVector,new THREE.Color(),'stunt').r>1,'Clear profile retains actual HDR sun energy');
+applySkyProfile(hdrSky,'stunt',clearHdr,false);
+assert.equal(hdrSky.material.uniforms.hdrImage.value,clearHdr);
+assert.equal(hdrSky.material.uniforms.zenith.value.getHexString(),skyProfiles.stunt.zenith.slice(1));
+assert.equal(hdrSky.material.uniforms.cloudAmount.value,skyProfiles.stunt.cloudAmount);
+assert(hdrSky.material.uniforms.sunDirection.value.distanceTo(sunVector)<1e-8,'Static baked sun direction is preserved');
+applySkyProfile(hdrSky,'stunt',clearHdr,true);assert.equal(hdrSky.material.uniforms.cloudAmount.value,0);
+applySkyProfile(hdrSky,'serra',sourceHdr,false);assert.equal(hdrSky.material.uniforms.hdrImage.value,sourceHdr);
+assert.equal(hdrSky.material.uniforms.cloudAmount.value,1);
+for(const reduced of [false,true]){
+  const old=courseWeather(false,reduced),next=courseWeather(true,reduced);
+  assert(next.far>old.far&&next.fogDensity<old.fogDensity*.5&&next.mistScale<old.mistScale);
+  assert.notEqual(next.fogColor,old.fogColor);
+}
+clearHdr.dispose();console.log('Clear day checks: blue HDRI, clear sky gradient, reduced fog/mist, longer camera range, default profile restored.');
+
 hdrSky.geometry.dispose();hdrSky.material.dispose();sourceHdr.dispose();
 console.log('HDRI checks passed: equirectangular seam, real HDR half-floats, visible sky sampler and unsupported hardware fallback.');
 let atmosphereDisposed=false;atmosphere.map.addEventListener('dispose',()=>atmosphereDisposed=true);
@@ -557,6 +579,14 @@ const { stuntDirtAt, stuntDirtSections, stuntPuddles, puddleCenter, puddleEdge, 
 const { stuntHeightAt, stuntSamples, clearOfStuntRoute } = load('stunt-course');
 const { stuntMeadowHeight, stuntGroundGrid } = load('stunt-landscape');
 const { createStuntScene } = load('stunt-scene');
+const { stuntPeaks,horizonPeaks,peakGeometry }=load('stunt-mountains');
+assert(stuntPeaks.length<=7&&stuntPeaks.every(p=>p[3]<45),'Only small rounded hills near the route');
+assert(horizonPeaks.length>=10&&horizonPeaks.length<=18,'Sparse distant ridges leave a clear skyline');
+assert(horizonPeaks.every(p=>clearOfStuntRoute(p[0],p[1],p[2]+250)&&p[3]>140),'Large mountains stay at least 250 m from the course edge');
+for(const p of [...stuntPeaks,...horizonPeaks])assert(clearOfStuntRoute(p[0],p[1],p[2]+17),'Scenic mountains must not intersect the driving corridor');
+const peakTest=['high','medium','low'].map(t=>peakGeometry(stuntPeaks[0],131,t));
+assert(peakTest[0].index.count>peakTest[1].index.count*3&&peakTest[1].index.count>peakTest[2].index.count*3);
+for(const g of peakTest){assert(g.boundingSphere.radius>100);g.dispose();}
 assert.equal(stuntDirtSections.length,4);
 assert(stuntDirtAt(40)&&stuntDirtAt(400)&&!stuntDirtAt(10)&&!stuntDirtAt(700));
 assert(stuntPuddles.length>=6, 'Multiple coplanar puddles must remain after filtering ramps');
@@ -573,6 +603,10 @@ for(const p of stuntSamples.filter((_,i)=>i%20===0)) assert.equal(stuntMeadowHei
 const sceneryTextures=createProceduralTextures();
 for(const instancing of [true,false]){
   const stuntScene=createStuntScene(sceneryTextures,instancing), world=stuntScene.group;
+  const range=world.getObjectByName('Cordilheiras da Rota dos Cumes');
+  assert(range&&range.getObjectByName('Bosques do horizonte')&&range.getObjectByName('Relevo exterior'));
+  const mountainMeshes=range.children.filter(m=>m.userData.peak===0);
+  assert.equal(mountainMeshes.length,3);
   const road=world.getObjectByName('Pista dos Cumes');
   assert.equal(road.material.length,2);
   assert.equal(road.material[0].map,sceneryTextures.get('asphalt'));
@@ -637,10 +671,10 @@ for(const instancing of [true,false]){
     const cameraPos=new THREE.Vector3(450,4,125);
     stuntScene.updateLandscape(cameraPos,false);
     const normal=vegetation.children.reduce((sum,m)=>sum+m.count,0);
-    assert(normal>120&&normal<plantTotal*.30,'Only nearby vegetation is active, not the entire map');
+    assert(normal>590&&normal<plantTotal*.35,'Only nearby vegetation is active, not the entire map');
     stuntScene.updateLandscape(cameraPos,true);
     const reduced=vegetation.children.reduce((sum,m)=>sum+m.count,0);
-    assert(reduced<normal*.8&&reduced>0,'Reduced graphics also retains nearby vegetation');
+    assert(reduced<normal*.8&&reduced>158,'Reduced graphics also retains nearby vegetation');
     stuntScene.updateLandscape(new THREE.Vector3(-500,2,-500),false);
     assert.equal(vegetation.children.reduce((sum,m)=>sum+m.count,0),0);
     console.log('Vegetation: '+plantTotal+' procedural plant clumps; '+normal+' near the initial camera, '+reduced+' reduced.');
@@ -665,6 +699,10 @@ for(const instancing of [true,false]){
   }
   assert.equal(water.geometry.attributes.position.count,stuntPuddles.length*(puddleSides*2+1));
   assert(water.geometry.attributes.normal.getY(0)>.9);
+  stuntScene.updateLandscape(new THREE.Vector3(stuntPeaks[0][0],5,stuntPeaks[0][1]),false);
+  assert(mountainMeshes[0].visible&&!mountainMeshes[1].visible&&!mountainMeshes[2].visible);
+  stuntScene.updateLandscape(new THREE.Vector3(-1200,5,-1200),true);
+  assert(!mountainMeshes[0].visible&&!mountainMeshes[1].visible&&mountainMeshes[2].visible);
   world.traverse(o=>{if(o.isMesh){o.geometry.dispose();(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());if(o.isInstancedMesh)o.dispose();}});
 }
 const maps=sceneryTextures.getWaterMaps();

@@ -1,18 +1,22 @@
 import * as THREE from 'three';
-import { RallyLook, sunOffset } from './visual-theme';
+import { sunOffset } from './visual-theme';
+import { hdrSkySettings, skyPalette, skySun } from './hdr-sky';
+import type { AtmosphereNoise } from './atmosphere-noise';
 
-export const skySun = { angularRadius: .021, haloRadius: .15 } as const;
+export { skySun } from './hdr-sky';
 
-export function createSky() {
+export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | null = null) {
   const geometry = new THREE.SphereGeometry(1, 32, 16);
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      horizon: { value: new THREE.Color(RallyLook.sky) },
-      zenith: { value: new THREE.Color('#84b7cf') },
-      sunlight: { value: new THREE.Color('#fff3c9') },
+      horizon: { value: new THREE.Color(skyPalette.horizon) },
+      zenith: { value: new THREE.Color(skyPalette.zenith) },
+      sunlight: { value: new THREE.Color(skyPalette.sunlight) },
       sunDirection: { value: new THREE.Vector3(...sunOffset).normalize() },
       diskRadius: { value: skySun.angularRadius },
       haloRadius: { value: skySun.haloRadius },
+      noiseMap: { value: atmosphere.map }, wind: { value: atmosphere.wind }, cloudAmount: { value: 1 },
+      hdrImage: { value: hdri }, hdrEnabled: { value: hdri ? 1 : 0 }, hdrIntensity: { value: hdrSkySettings.intensity },
     },
     vertexShader: `
       varying vec3 vDirection;
@@ -30,6 +34,12 @@ export function createSky() {
       uniform vec3 sunDirection;
       uniform float diskRadius;
       uniform float haloRadius;
+      uniform sampler2D noiseMap;
+      uniform sampler2D hdrImage;
+      uniform float hdrEnabled;
+      uniform float hdrIntensity;
+      uniform vec2 wind;
+      uniform float cloudAmount;
       varying vec3 vDirection;
       void main() {
         vec3 direction = normalize(vDirection);
@@ -38,7 +48,32 @@ export function createSky() {
         float angle = length(direction - sunDirection);
         float glow = (1.0 - smoothstep(diskRadius, haloRadius, angle)) * 0.36;
         float disk = 1.0 - smoothstep(diskRadius * 0.92, diskRadius * 1.08, angle);
-        sky = mix(sky, sunlight, glow);
+        if (hdrEnabled > 0.5) {
+          vec2 hdriUv = vec2(atan(direction.z, direction.x) / 6.2831853 + 0.5,
+            asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265 + 0.5);
+          vec3 radiance = texture2D(hdrImage, hdriUv).rgb / hdrIntensity;
+          // Map HDR radiance to display without clipping the solar colour.
+          vec3 hdrSky = radiance / max(1.0, max(radiance.r, max(radiance.g, radiance.b)));
+          // The 512px HDR image stores solar energy for IBL, but its few solar texels
+          // can bloom into a square edge. Resolve the visible disc analytically.
+          float solarResolve = 1.0 - smoothstep(diskRadius * 1.7, diskRadius * 3.0, angle);
+          sky = mix(hdrSky, mix(sky, sunlight, glow), solarResolve);
+        } else {
+          sky = mix(sky, sunlight, glow);
+        }
+        // Project the sky ray onto a high cloud layer, sculpted by periodic fBm.
+        // Taper near the horizon and keep the solar disc visible through the soft halo.
+        if (cloudAmount > 0.0 && direction.y > 0.035) {
+          vec2 cloudUv = direction.xz * (0.12 / max(direction.y, 0.05)) + wind;
+          vec3 field = texture2D(noiseMap, cloudUv).rgb;
+          float cloud = smoothstep(0.49, 0.69, field.r);
+          cloud *= smoothstep(0.035, 0.13, direction.y);
+          cloud *= mix(0.12, 1.0, smoothstep(diskRadius, 0.09, angle));
+          vec3 cloudColour = mix(vec3(0.59, 0.67, 0.70), vec3(0.92, 0.91, 0.84),
+            smoothstep(0.48, 0.74, field.r + (field.b - 0.5) * 0.10));
+          cloudColour = mix(cloudColour, sunlight, glow * 0.45);
+          sky = mix(sky, cloudColour, cloud * 0.85 * cloudAmount);
+        }
         sky = mix(sky, sunlight, disk);
         gl_FragColor = vec4(sky, 1.0);
         #include <colorspace_fragment>

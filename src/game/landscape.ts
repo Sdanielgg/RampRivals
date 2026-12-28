@@ -135,21 +135,6 @@ function createVegetation(instanced: boolean) {
   return [pines, scrub.mesh('Vegetação rasteira')] as const;
 }
 
-function createClouds() {
-  const random = seededRandom(1107);
-  const builder = new PaintedMesh();
-  const shape = new THREE.IcosahedronGeometry(1, 1);
-  for (let i = 0; i < 14; i++) {
-    const angle = i * Math.PI * 2 / 14;
-    const x = Math.cos(angle) * 168 - 30;
-    const z = Math.sin(angle) * 168;
-    const y = 44 + random() * 12;
-    for (let j = 0; j < 3; j++) builder.primitive(shape, [x + (j - 1) * 8, y + Math.sin(j) * 1.5, z], [8 + random() * 6, 2.2 + random() * 1.8, 4.5 + random() * 2], '#e7e9dd', random() * Math.PI);
-  }
-  shape.dispose();
-  return builder.mesh('Nuvens geométricas', true);
-}
-
 /** Low-poly landscape uses no imported assets or physics bodies. */
 export function createLandscape(boundary = 4010, textures?: ProceduralTextures, instanced = false) {
   const ground = createGround(boundary);
@@ -163,6 +148,6 @@ export function createLandscape(boundary = 4010, textures?: ProceduralTextures, 
     trees.traverse(object => { if (object instanceof THREE.Mesh) textureMesh(object, textures, 'foliage', 1.5); });
     textureMesh(shrubs, textures, 'grass', .8);
   }
-  scenery.add(mountains, trees, shrubs, createClouds());
+  scenery.add(mountains, trees, shrubs);
   return { ground, scenery };
 }

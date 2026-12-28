@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { bakeBounds, bakedCasterHeight } from './baked-lighting';
 import { sunOffset } from './visual-theme';
+import type { AtmosphereNoise } from './atmosphere-noise';
+import { ambientOcclusionShader } from './ambient-occlusion';
 
 export const volumetricSettings = { maxSize: 384, distance: 96, steps: 28, strength: .26 } as const;
 
@@ -22,6 +24,8 @@ const vertex = `
 const scattering = `
   uniform sampler2D sceneMask;
   uniform sampler2D sunAtlas;
+  uniform sampler2D noiseMap;
+  uniform vec2 wind;
   uniform mat4 inverseProjection;
   uniform mat4 cameraWorld;
   uniform vec4 atlasBounds;
@@ -29,6 +33,8 @@ const scattering = `
   varying vec2 vUv;
   const float distanceLimit = ${volumetricSettings.distance.toFixed(1)};
   const int steps = ${volumetricSettings.steps};
+
+  ${ambientOcclusionShader}
 
   float sunlight(vec3 p) {
     // All points on a light ray share its projected ground coordinates.
@@ -60,14 +66,18 @@ const scattering = `
       float from = a * a * end;
       float to = b * b * end;
       vec3 p = origin + rayWorld * ((from + to) * 0.5);
-      float density = 0.026 * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y);
+      // Coherent world-space mist pockets drift with the same wind as the cloud layer.
+      float mist = texture2D(noiseMap, (p.xz + p.y * vec2(0.4, -0.17)) * 0.018 + wind * 2.0).g;
+      float density = 0.026 * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y)
+        * mix(0.50, 1.60, mist);
       float extinction = 1.0 - exp(-density * (to - from));
       light += transmittance * extinction * sunlight(p);
       transmittance *= 1.0 - extinction;
     }
     // The sky shader already includes haze; avoid clipping the actual solar disc.
     float skyFade = mix(1.0, 0.32, smoothstep(0.96, 1.0, depth));
-    gl_FragColor = vec4(vec3(1.0, 0.83, 0.57) * light * phase * skyFade, 1.0);
+    // Pack local ambient occlusion into alpha, so it shares the volume buffer.
+    gl_FragColor = vec4(vec3(1.0, 0.83, 0.57) * light * phase * skyFade, screenAmbientOcclusion(vUv));
   }
 `;
 
@@ -76,21 +86,22 @@ const composite = `
   uniform float strength;
   varying vec2 vUv;
   void main() {
-    gl_FragColor = vec4(texture2D(volumeImage, vUv).rgb * strength, 1.0);
+    vec4 volumeAo = texture2D(volumeImage, vUv);
+    gl_FragColor = vec4(volumeAo.rgb * strength, volumeAo.a);
   }
 `;
 
 /** Single-scattering approximation with real static occlusion, no additional scene pass.
  * The existing low-resolution emission/depth mask supplies visible surface distance.
  */
-export function createVolumetricLight(renderer: THREE.WebGLRenderer) {
+export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere: AtmosphereNoise) {
   const buffer = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
   });
   const march = new THREE.ShaderMaterial({
     uniforms: {
-      sceneMask: { value: null }, sunAtlas: { value: null },
+      sceneMask: { value: null }, sunAtlas: { value: null }, depthTexel: { value: new THREE.Vector2() }, sceneDepth: { value: null }, hasDepth: { value: 0 }, noiseMap: { value: atmosphere.map }, wind: { value: atmosphere.wind },
       inverseProjection: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() },
       atlasBounds: { value: new THREE.Vector4(bakeBounds.minX, bakeBounds.minZ,
         bakeBounds.maxX - bakeBounds.minX, bakeBounds.maxZ - bakeBounds.minZ) },
@@ -101,7 +112,9 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer) {
   const blend = new THREE.ShaderMaterial({
     uniforms: { volumeImage: { value: buffer.texture }, strength: { value: volumetricSettings.strength } },
     vertexShader: vertex, fragmentShader: composite, depthTest: false, depthWrite: false,
-    toneMapped: false, transparent: true, blending: THREE.AdditiveBlending,
+    toneMapped: false, transparent: true, // Composite = original * (1 - AO) + scattered sunlight, before bloom.
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendEquation: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
   });
   const geometry = new THREE.PlaneGeometry(2, 2);
   const quad = new THREE.Mesh(geometry, march); quad.frustumCulled = false;
@@ -127,6 +140,9 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer) {
           }
         }
         march.uniforms.sceneMask.value = mask.texture;
+        march.uniforms.depthTexel.value.set(1 / mask.width, 1 / mask.height);
+        march.uniforms.sceneDepth.value = mask.depthTexture;
+        march.uniforms.hasDepth.value = mask.depthTexture ? 1 : 0;
         march.uniforms.sunAtlas.value = atlas;
         march.uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
         march.uniforms.cameraWorld.value.copy(camera.matrixWorld);

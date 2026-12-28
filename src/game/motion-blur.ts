@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { colorGradingShader, createColorGradingLut } from './color-grading';
 
 export const motionBlurSettings = { startSpeed: 24, fullSpeed: 95, shutter: 1 / 60, maxOffset: .036 } as const;
 
@@ -40,6 +41,8 @@ const fragment = `
   uniform float maxOffset;
   varying vec2 vUv;
 
+  ${colorGradingShader}
+
   float outsideCar(vec2 uv) {
     vec2 distanceToCar = max(max(carBounds.xy - uv, uv - carBounds.zw), vec2(0.0));
     return length(distanceToCar);
@@ -52,8 +55,8 @@ const fragment = `
   void main() {
     vec3 original = texture2D(frameImage, vUv).rgb;
     float mask = smoothstep(0.0, 0.065, outsideCar(vUv));
-    if (mask < 0.001) {
-      gl_FragColor = vec4(original, 1.0);
+    if (shutterStrength < 0.002 || mask < 0.001) {
+      gl_FragColor = vec4(gradeFrame(original), 1.0);
       return;
     }
     // Approximate depth: asphalt near the bottom, distant scenery near the horizon.
@@ -63,13 +66,13 @@ const fragment = `
     vec3 viewPoint = ray.xyz * (depth / -ray.z);
     vec4 previous = currentToPrevious * vec4(viewPoint, 1.0);
     if (previous.w <= 0.0) {
-      gl_FragColor = vec4(original, 1.0);
+      gl_FragColor = vec4(gradeFrame(original), 1.0);
       return;
     }
     vec2 velocity = (vUv - (previous.xy / previous.w * 0.5 + 0.5)) * shutterStrength;
     velocity *= min(1.0, maxOffset / max(length(velocity), 0.00001));
     if (length(velocity) < 0.0005) {
-      gl_FragColor = vec4(original, 1.0);
+      gl_FragColor = vec4(gradeFrame(original), 1.0);
       return;
     }
     // Five weighted samples along the motion vector, not a uniform screen blur.
@@ -78,11 +81,11 @@ const fragment = `
       + sampleOutsideCar(vUv - velocity * 0.45, original)) * 0.24;
     blurred += (sampleOutsideCar(vUv + velocity, original)
       + sampleOutsideCar(vUv - velocity, original)) * 0.10;
-    gl_FragColor = vec4(mix(original, blurred, mask * 0.82), 1.0);
+    gl_FragColor = vec4(gradeFrame(mix(original, blurred, mask * 0.82)), 1.0);
   }
 `;
 
-/** Camera-based screen-space motion blur. No GPU readback, depth texture or extra scene render. */
+/** Final display-space pass: camera motion blur and colour grading share one framebuffer copy. */
 export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   const viewProjection = new THREE.Matrix4();
   const previousViewProjection = new THREE.Matrix4();
@@ -92,10 +95,11 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   const bounds = new THREE.Vector4();
   const point = new THREE.Vector3();
   const origin = new THREE.Vector2();
+  const colorLut = createColorGradingLut();
   const geometry = new THREE.PlaneGeometry(2, 2);
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      frameImage: { value: null }, inverseProjection: { value: new THREE.Matrix4() },
+      frameImage: { value: null }, colorLut: { value: colorLut }, inverseProjection: { value: new THREE.Matrix4() },
       currentToPrevious: { value: currentToPrevious }, carBounds: { value: bounds },
       shutterStrength: { value: 0 }, maxOffset: { value: motionBlurSettings.maxOffset },
     },
@@ -132,9 +136,9 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
       previousViewProjection.copy(viewProjection);
       previousPosition.copy(camera.position); previousRotation.copy(camera.quaternion);
       validPrevious = !cut;
-      if (!enabled || !supported || !continuous || strength < .002 || width <= 0 || height <= 0) return;
+      if (!enabled || !supported || width <= 0 || height <= 0) return;
       if (renderer.getRenderTarget() !== null || Math.max(width, height) > renderer.capabilities.maxTextureSize) return;
-      if (!projectCarBounds(body, camera, bounds, point)) return;
+      const blurStrength = continuous && strength >= .002 && projectCarBounds(body, camera, bounds, point) ? strength : 0;
 
       const autoClear = renderer.autoClear;
       try {
@@ -153,7 +157,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
           }
         }
         material.uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
-        material.uniforms.shutterStrength.value = strength;
+        material.uniforms.shutterStrength.value = blurStrength;
         renderer.autoClear = false;
         renderer.render(screen, screenCamera);
       } catch {
@@ -163,7 +167,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
         renderer.autoClear = autoClear;
       }
     },
-    dispose() { releaseTexture(); material.dispose(); geometry.dispose(); },
+    dispose() { releaseTexture(); colorLut.dispose(); material.dispose(); geometry.dispose(); },
   };
 }
 

@@ -32,6 +32,9 @@ function fractal(u: number, v: number, seed: number) {
     + noise(u, v, 16, 16, seed + 2) * .16 + noise(u, v, 32, 32, seed + 3) * .09;
 }
 
+// Reuse the same seeded, tileable noise in atmospheric shaders.
+export { noise as periodicNoise, fractal as fractalNoise };
+
 /** Distance to a Voronoi-cell edge, used for cracks and mineral veins. */
 function cellEdge(u: number, v: number, cells: number, seed: number) {
   const x = wrap(u, 1) * cells; const y = wrap(v, 1) * cells;
@@ -114,8 +117,84 @@ export function texturePixels(kind: TextureKind) {
   return pixels;
 }
 
+/** Linear roughness multipliers; the original PBR material keeps its own base value. */
+export const roughnessRanges: Record<TextureKind, readonly [number, number]> = {
+  asphalt: [.72, .99], dirt: [.86, 1], grass: [.87, 1], stone: [.68, .99],
+  concrete: [.72, .99], paint: [.48, .96], metal: [.42, .94], rubber: [.80, 1],
+  foliage: [.78, .99],
+};
+
+export function sampleRoughness(kind: TextureKind, u: number, v: number) {
+  const seed = textureKinds.indexOf(kind) * 13 + 19;
+  // Dark pores, cracks and stains tend to be rougher than polished surface grains.
+  const tone = THREE.MathUtils.clamp((sampleTexture(kind, u, v) / 255 - .68) / .32, 0, 1);
+  const patches = fractal(u, v, seed + 31);
+  const grain = kind === 'metal' ? noise(u, v, 8, 96, seed + 9) : noise(u, v, 48, 48, seed + 32);
+  const variation = THREE.MathUtils.clamp((1 - tone) * .52 + patches * .30 + grain * .18, 0, 1);
+  const [low, high] = roughnessRanges[kind];
+  return Math.round(THREE.MathUtils.lerp(low, high, variation) * 255);
+}
+
+/** Three r162 reads roughness from the green channel; RGB copies ease inspection. */
+export function roughnessPixels(kind: TextureKind) {
+  const pixels = new Uint8Array(textureSize * textureSize * 4);
+  for (let y = 0; y < textureSize; y++) for (let x = 0; x < textureSize; x++) {
+    const value = sampleRoughness(kind, (x + .5) / textureSize, (y + .5) / textureSize);
+    const i = (y * textureSize + x) * 4;
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
+    pixels[i + 3] = 255;
+  }
+  return pixels;
+}
+
+/** Relative height in UV units. Paint stays smooth; mineral/tyre surfaces have more relief. */
+export const normalRelief: Record<TextureKind, number> = {
+  asphalt: .011, dirt: .020, grass: .009, stone: .021, concrete: .012,
+  paint: .004, metal: .007, rubber: .022, foliage: .014,
+};
+
+export function sampleNormalHeight(kind: TextureKind, u: number, v: number) {
+  const seed = textureKinds.indexOf(kind) * 13 + 19;
+  // Match the albedo microstructure: dark cracks and pores sit below the raised grains.
+  const tone = THREE.MathUtils.clamp((sampleTexture(kind, u, v) / 255 - .65) / .35, 0, 1);
+  const grain = noise(u, v, 48, 48, seed + 54);
+  if (kind === 'rubber') {
+    const tread = Math.abs(Math.sin(Math.PI * 2 * (u * 16 + v * 8)));
+    return tone * .55 + THREE.MathUtils.smoothstep(tread, .28, .82) * .35 + grain * .10;
+  }
+  if (kind === 'metal') return tone * .60 + noise(u, v, 8, 96, seed + 9) * .40;
+  return tone * .72 + grain * .28;
+}
+
+/** Wrapped central differences preserve continuity at the edges of a repeated tile.
+ * RGB encodes the unit tangent-space normal (OpenGL +Y convention), never surface colour.
+ */
+export function normalPixels(kind: TextureKind) {
+  const size = textureSize;
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    heights[y * size + x] = sampleNormalHeight(kind, (x + .5) / size, (y + .5) / size);
+  }
+  const pixels = new Uint8Array(size * size * 4);
+  const height = (x: number, y: number) => heights[wrap(y, size) * size + wrap(x, size)];
+  const slope = normalRelief[kind] * size * .5;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const nx = (height(x - 1, y) - height(x + 1, y)) * slope;
+    const ny = (height(x, y - 1) - height(x, y + 1)) * slope;
+    const inverseLength = 1 / Math.hypot(nx, ny, 1);
+    const i = (y * size + x) * 4;
+    pixels[i] = Math.round((nx * inverseLength * .5 + .5) * 255);
+    pixels[i + 1] = Math.round((ny * inverseLength * .5 + .5) * 255);
+    pixels[i + 2] = Math.round((inverseLength * .5 + .5) * 255);
+    pixels[i + 3] = 255;
+  }
+  return pixels;
+}
+
 export function createProceduralTextures() {
   const cache = new Map<TextureKind, THREE.DataTexture>();
+  const roughnessCache = new Map<TextureKind, THREE.DataTexture>();
+  const normalCache = new Map<TextureKind, THREE.DataTexture>();
   let glow: THREE.DataTexture | undefined;
   let enableGlow = true;
   return {
@@ -154,7 +233,41 @@ export function createProceduralTextures() {
       }
       return texture;
     },
+    getRoughness(kind: TextureKind) {
+      let texture = roughnessCache.get(kind);
+      if (!texture) {
+        texture = new THREE.DataTexture(roughnessPixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
+        texture.name = 'Procedural roughness / ' + kind;
+        texture.colorSpace = THREE.NoColorSpace; // scalar data, not sRGB colour
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.magFilter = THREE.LinearFilter;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.generateMipmaps = true;
+        texture.anisotropy = kind === 'asphalt' || kind === 'grass' || kind === 'dirt' ? 4 : 1;
+        texture.needsUpdate = true;
+        roughnessCache.set(kind, texture);
+      }
+      return texture;
+    },
+    getNormal(kind: TextureKind) {
+      let texture = normalCache.get(kind);
+      if (!texture) {
+        texture = new THREE.DataTexture(normalPixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
+        texture.name = 'Procedural normal / ' + kind;
+        texture.colorSpace = THREE.NoColorSpace;
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.magFilter = THREE.LinearFilter;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.generateMipmaps = true;
+        texture.anisotropy = kind === 'asphalt' || kind === 'grass' || kind === 'dirt' ? 4 : 1;
+        texture.needsUpdate = true;
+        normalCache.set(kind, texture);
+      }
+      return texture;
+    },
     dispose() {
+      normalCache.forEach(texture => texture.dispose()); normalCache.clear();
+      roughnessCache.forEach(texture => texture.dispose()); roughnessCache.clear();
       cache.forEach(texture => texture.dispose());
       cache.clear();
       glow?.dispose(); glow = undefined;
@@ -189,12 +302,19 @@ export function projectUV(geometry: THREE.BufferGeometry, tileSize: number, proj
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+export function applySurfaceMaps(material: THREE.MeshStandardMaterial, textures: ProceduralTextures, kind: TextureKind) {
+  material.map = textures.get(kind);
+  material.roughnessMap = textures.getRoughness(kind);
+  material.normalMap = textures.getNormal(kind);
+  material.normalMapType = THREE.TangentSpaceNormalMap;
+  material.needsUpdate = true;
+}
+
 export function textureMesh(mesh: THREE.Mesh, textures: ProceduralTextures, kind: TextureKind, size: number, projection: 'ground' | 'box' = 'box') {
   projectUV(mesh.geometry, size, projection);
   for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
     if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-    material.map = textures.get(kind);
-    material.needsUpdate = true;
+    applySurfaceMaps(material, textures, kind);
   }
 }
 
@@ -210,7 +330,6 @@ export function textureVehicle(root: THREE.Object3D, textures: ProceduralTexture
       projectUV(object.geometry, kind === 'paint' ? .95 : kind === 'metal' ? .3 : .5);
       processed.add(object.geometry);
     }
-    object.material.map = textures.get(kind);
-    object.material.needsUpdate = true;
+    applySurfaceMaps(object.material, textures, kind);
   });
 }

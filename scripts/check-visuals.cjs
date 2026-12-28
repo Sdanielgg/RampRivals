@@ -22,7 +22,7 @@ const { createLandscape, clearOfRoutes } = load('landscape');
 const { raceSamples } = load('race-track');
 const { challengeSamples } = load('challenge-course');
 const { blockLabel } = load('block-label');
-const { createProceduralTextures, textureKinds, texturePixels, sampleTexture, textureSize } = load('procedural-textures');
+const { createProceduralTextures, textureKinds, texturePixels, sampleTexture, textureSize, roughnessRanges, roughnessPixels, sampleRoughness, normalRelief, normalPixels, sampleNormalHeight } = load('procedural-textures');
 const { createJeep } = load('jeep');
 const { vehicles } = load('vehicles');
 const { createRaceTrack } = load('race-track-scene');
@@ -43,7 +43,7 @@ for (const point of [...raceSamples, ...challengeSamples]) assert.equal(clearOfR
 
 const meshes = [first.ground, ...first.scenery.children];
 const duplicate = [second.ground, ...second.scenery.children];
-assert.equal(meshes.length, 5, 'One draw submission per ground/scenery batch');
+assert.equal(meshes.length, 4, 'One draw submission per ground/scenery batch');
 let triangles = 0;
 for (let i = 0; i < meshes.length; i++) {
   const mesh = meshes[i]; const positions = mesh.geometry.getAttribute('position');
@@ -79,7 +79,50 @@ for (const kind of textureKinds) {
     assert.equal(sampleTexture(kind, u, v), sampleTexture(kind, u + 1, v - 1), 'Texture tiles seamlessly');
   }
   assert.equal(textures.get(kind), textures.get(kind), 'One shared GPU texture per material');
+  const rough = roughnessPixels(kind);
+  assert.deepEqual(rough,roughnessPixels(kind),'Roughness uses a fixed seed');
+  const green = rough.filter((_,i)=>i%4===1);
+  assert(new Set(green).size>8,'Roughness varies across the actual texture');
+  const [low,high] = roughnessRanges[kind];
+  assert(green.every(value=>value>=Math.round(low*255)&&value<=Math.round(high*255)));
+  for(const [u,v] of [[.157,.361],[.921,.057],[-.31,1.825]]) assert.equal(sampleRoughness(kind,u,v),sampleRoughness(kind,u+1,v-1));
+  const roughness = textures.getRoughness(kind);
+  assert.equal(roughness,textures.getRoughness(kind));
+  assert.equal(roughness.colorSpace,THREE.NoColorSpace);
+  assert.equal(roughness.wrapS,THREE.RepeatWrapping);
+  assert.equal(roughness.minFilter,THREE.LinearMipmapLinearFilter);
+  assert.equal(roughness.channel,0);
+  const normal = normalPixels(kind);
+  assert.deepEqual(normal,normalPixels(kind),'Normal maps have a fixed seed');
+  assert.equal(normal.length,textureSize*textureSize*4);
+  assert(new Set(normal.filter((_,i)=>i%4===0)).size>3,'Normal map has real changes in tangent direction');
+  for(let i=0;i<normal.length;i+=4){
+    const vector=[normal[i],normal[i+1],normal[i+2]].map(n=>n/255*2-1);
+    assert(Math.abs(Math.hypot(...vector)-1)<.012,'Encoded normals are unit length');
+    assert(vector[2]>0 && normal[i+3]===255);
+  }
+  for(const [u,v] of [[.157,.361],[.921,.057],[-.31,1.825]]) {
+    assert(Math.abs(sampleNormalHeight(kind,u,v)-sampleNormalHeight(kind,u+1,v-1))<1e-8,'Height field wraps seamlessly');
+  }
+  const slope=normalRelief[kind]*textureSize*.5;
+  for(const [x,y] of [[0,0],[127,127],[43,24]]){
+    const h=(dx,dy)=>sampleNormalHeight(kind,(x+dx+.5)/textureSize,(y+dy+.5)/textureSize);
+    const vector=new THREE.Vector3((h(-1,0)-h(1,0))*slope,(h(0,-1)-h(0,1))*slope,1).normalize();
+    const i=(y*textureSize+x)*4;
+    assert(Math.abs(normal[i]-(vector.x*.5+.5)*255)<1 && Math.abs(normal[i+1]-(vector.y*.5+.5)*255)<1,'Normal gradient follows the periodic height field');
+  }
+  const normalMap=textures.getNormal(kind);
+  assert.equal(normalMap,textures.getNormal(kind));
+  assert.equal(normalMap.colorSpace,THREE.NoColorSpace);
+  assert.equal(normalMap.wrapS,THREE.RepeatWrapping);
+  assert.equal(normalMap.minFilter,THREE.LinearMipmapLinearFilter);
+  assert.equal(normalMap.channel,0);
 }
+const averageRoughness=kind=>{const values=roughnessPixels(kind).filter((_,i)=>i%4===1);return values.reduce((a,b)=>a+b,0)/values.length;};
+assert(averageRoughness('metal')<averageRoughness('rubber'));
+assert(averageRoughness('paint')<averageRoughness('asphalt'));
+const averageTilt=kind=>{const values=normalPixels(kind);let sum=0;for(let i=0;i<values.length;i+=4)sum+=Math.hypot(values[i]/255*2-1,values[i+1]/255*2-1);return sum/(values.length/4);};
+assert(averageTilt('asphalt')>averageTilt('paint')&&averageTilt('stone')>averageTilt('paint'),'Paint relief remains gentler than road or stone');
 const challenge = createChallengeScene(textures); challenge.update(0);
 const halos = challenge.group.children.filter(object => object.userData.isGlow);
 assert.equal(halos.length, 2); assert(halos.every(h => h.visible));
@@ -118,7 +161,17 @@ for (const root of textured) root.traverse(object => {
   if (!materials.some(material => material.map?.isDataTexture)) return;
   const uv = object.geometry.getAttribute('uv');
   assert(uv && uv.count === object.geometry.getAttribute('position').count, 'Every textured mesh has UV coordinates');
-  assert(uv.array.every(Number.isFinite)); mapped++;
+  assert(uv.array.every(Number.isFinite));
+  for(const material of materials.filter(m=>m.map?.isDataTexture)) {
+    assert(material.roughnessMap?.isDataTexture,'Every procedurally textured standard surface has a roughness map');
+    assert.equal(material.roughnessMap.name.replace('Procedural roughness / ','Procedural / '),material.map.name);
+    assert.equal(material.roughnessMap.channel,material.map.channel);
+    assert(material.normalMap?.isDataTexture);
+    assert.equal(material.normalMap.name.replace('Procedural normal / ','Procedural / '),material.map.name);
+    assert.equal(material.normalMap.channel,material.map.channel);
+    assert.equal(material.normalMapType,THREE.TangentSpaceNormalMap);
+  }
+  mapped++;
 });
 assert(mapped > 40, 'World surfaces and all four vehicles use procedural textures');
 // A raised box projects a shadow away from the fixed sun and has contact AO below it.
@@ -203,15 +256,24 @@ let instancedDisposed=false;instancedCaster.addEventListener('dispose',()=>{inst
 instancedCaster.dispose();instancedCaster.geometry.dispose();instancedCaster.material.dispose();assert(instancedDisposed);
 console.log('GPU instancing checks passed: '+(gpuTrunks.count+gpuCrowns.count+gpuShrubs.count+gpuRails.count)+' instances, '+Math.round((1-gpuBytes/fallbackBytes)*100)+'% less repeated mesh buffer memory.');
 const disposed = new Set();
-for (const kind of textureKinds) textures.get(kind).addEventListener('dispose', () => disposed.add(kind));
+const roughDisposed=new Set(),normalDisposed=new Set();
+for (const kind of textureKinds) {
+  textures.get(kind).addEventListener('dispose', () => disposed.add(kind));
+  textures.getRoughness(kind).addEventListener('dispose',()=>roughDisposed.add(kind));
+  textures.getNormal(kind).addEventListener('dispose',()=>normalDisposed.add(kind));
+}
 let glowDisposed = false;
 glow.addEventListener('dispose', () => { glowDisposed = true; });
 textures.dispose(); assert.equal(disposed.size, textureKinds.length, 'Shared maps are disposed when the scene ends');
+assert.equal(roughDisposed.size,textureKinds.length);
+assert.equal(normalDisposed.size,textureKinds.length);
+console.log('Normal map checks passed: nine deterministic unit-vector maps, wrapped gradients, same UVs as albedo/roughness and shared disposal.');
+console.log('Roughness checks passed: nine deterministic linear maps, same UVs, differentiated materials and shared disposal.');
 assert(glowDisposed, 'Shared halo texture is also disposed');
 console.log('Emissive checks passed: all four brake lights, active/passed checkpoints, collectible glow, reduced mode and texture disposal.');
 for (const mesh of [...meshes, ...duplicate, label]) { mesh.geometry.dispose(); mesh.material.dispose(); }
 console.log('Procedural textures passed: ' + textureKinds.length + ' seamless maps, ' + mapped + ' mapped meshes, shared lifetime.');
-console.log(`Visual checks passed: deterministic ground, ${trees.length} trees outside the routes, ${triangles} triangles in 5 static batches, four transparent car renders.`);
+console.log(`Visual checks passed: deterministic ground, ${trees.length} trees outside the routes, ${triangles} triangles in 4 static batches, four transparent car renders.`);
 
 
 // Selective bloom: only emitted light enters the mask, not diffuse paint.
@@ -238,17 +300,17 @@ const halo = new THREE.Sprite(new THREE.SpriteMaterial());
 bloomScene.add(sourceMesh,opaqueMesh,mirror,halo);
 const bloomCamera = new THREE.PerspectiveCamera();
 let renders = [], bound = null, disposedTargets = 0, currentColor = new THREE.Color('#aabbcc'), currentAlpha = 1;
-let framebufferComplete = true;
+let framebufferComplete = true, rejectDepth = false;
 const fakeRenderer = {
-  autoClear: true, shadowMap: {autoUpdate:true},
-  getContext:()=>({FRAMEBUFFER:1,FRAMEBUFFER_COMPLETE:2,checkFramebufferStatus:()=>framebufferComplete?2:0}),
+  autoClear: true, shadowMap: {autoUpdate:true}, capabilities:{isWebGL2:true},
+  getContext:()=>({FRAMEBUFFER:1,FRAMEBUFFER_COMPLETE:2,checkFramebufferStatus:()=>framebufferComplete && !(rejectDepth && bound?.depthTexture)?2:0}),
   getRenderTarget:()=>bound,
   setRenderTarget(value){bound=value; if(value&&!value.userData?.tested){value.userData={tested:true};value.addEventListener('dispose',()=>disposedTargets++);}},
   getClearAlpha:()=>currentAlpha,
   getClearColor(color){color.copy(currentColor);},
   setClearColor(color,alpha){currentColor.copy(color);currentAlpha=alpha;},
   render(scene){
-    renders.push({scene,target:bound,clear:this.autoClear});
+    renders.push({scene,target:bound,clear:this.autoClear,noise:scene.children[0]?.material?.uniforms?.noiseMap?.value,wind:scene.children[0]?.material?.uniforms?.wind?.value,shader:scene.children[0]?.material?.fragmentShader,depthTexel:scene.children[0]?.material?.uniforms?.depthTexel?.value?.clone(),blend:scene.children[0]?.material?.blending,blendSrc:scene.children[0]?.material?.blendSrc,blendDst:scene.children[0]?.material?.blendDst,hasDepth:scene.children[0]?.material?.uniforms?.hasDepth?.value,sceneDepth:scene.children[0]?.material?.uniforms?.sceneDepth?.value});
     if(scene===bloomScene&&bound){
       assert(!mirror.visible&&!halo.visible,'Reflection and existing sprites do not leak into the bloom mask');
       assert.equal(opaqueMesh.material.color.getHex(),0);
@@ -264,7 +326,24 @@ const fakeRenderer = {
   },
 };
 brakeLamp.emissiveIntensity=2.2;
-const bloom = createBloom(fakeRenderer,mirror);
+const { createAtmosphereNoise, atmosphericSample, atmospherePixels, atmosphereSettings } = load('atmosphere-noise');
+const atmosphere = createAtmosphereNoise();
+assert.deepEqual(atmospherePixels(),atmospherePixels(),'Atmospheric fBm has a fixed seed');
+assert.equal(atmosphere.map.image.width,128);
+assert.equal(atmosphere.map.image.data.length,128*128*4);
+assert.equal(atmosphere.map.colorSpace,THREE.NoColorSpace);
+assert.equal(atmosphere.map.wrapS,THREE.RepeatWrapping);
+assert.equal(atmosphere.map.wrapT,THREE.RepeatWrapping);
+for(const [u,v] of [[.132,.42],[-.81,1.52],[.99,.007]]){
+ const a=atmosphericSample(u,v),b=atmosphericSample(u+1,v-1);
+ assert(a.every((x,i)=>x>=0&&x<=1&&Math.abs(x-b[i])<1e-9),'Noise tiles without visible seams');
+}
+assert(new Set(atmosphere.map.image.data.filter((_,i)=>i%4===0)).size>80);
+const priorWind=atmosphere.wind.clone(); atmosphere.advance(.1);
+assert(atmosphere.wind.x>priorWind.x && atmosphere.wind.y>.99);
+const nextWind=atmosphere.wind.clone(); atmosphere.advance(0);assert(nextWind.equals(atmosphere.wind));
+assert.equal(atmosphere.map.image.data.length,atmosphereSettings.size**2*4);
+const bloom = createBloom(fakeRenderer,mirror,atmosphere);
 bloom.resize(1280,720); bloom.render(bloomScene,bloomCamera);
 assert.equal(renders.length,5,'Emission mask, horizontal and vertical blur, main scene and composite');
 assert.equal(renders[0].target.width,512);assert.equal(renders[0].target.texture.type,THREE.UnsignedByteType);
@@ -281,9 +360,29 @@ assert.equal(renders.length,7,'Depth/emission mask, volumetric march, two bloom 
 assert.equal(renders[1].target.width,384);
 assert.equal(renders[1].target.height,216);
 assert.equal(renders[1].target.depthBuffer,false);
+assert.equal(renders[1].noise,atmosphere.map);assert.equal(renders[1].wind,atmosphere.wind);
+const { ambientOcclusionContribution, aoSettings } = load('ambient-occlusion');
+const upward = new THREE.Vector3(0,1,0);
+assert.equal(ambientOcclusionContribution(upward,new THREE.Vector3(.5,0,0)),0,'Coplanar ground is not occluded');
+assert.equal(ambientOcclusionContribution(upward,new THREE.Vector3(0,-.5,0)),0,'Samples below the surface do not occlude');
+assert(ambientOcclusionContribution(upward,new THREE.Vector3(.2,.4,0))>.4,'Nearby geometry above the surface creates AO');
+assert.equal(ambientOcclusionContribution(upward,new THREE.Vector3(0,aoSettings.radius+1,0)),0);
+assert(renders[1].shader.includes('screenAmbientOcclusion(vUv)')&&renders[1].shader.includes('nearestDepthUv'));
+assert.deepEqual(renders[1].depthTexel.toArray(),[1/512,1/288]);
+assert.equal(renders[1].hasDepth,1);assert.equal(renders[1].sceneDepth,renders[0].target.depthTexture);
+assert(renders[1].sceneDepth.isDepthTexture);
+assert.equal(aoSettings.samples,12);
 assert.equal(renders[4].scene,bloomScene);
 assert.equal(renders[5].clear,false);
+assert.equal(renders[5].blend,THREE.CustomBlending);
+assert.equal(renders[5].blendSrc,THREE.OneFactor);
+assert.equal(renders[5].blendDst,THREE.OneMinusSrcAlphaFactor);
+console.log('Ambient occlusion checks passed: view-space depth reconstruction, hemisphere/range, shared buffer and correct compositing.');
 assert.equal(bound,null);
+rejectDepth=true;renders=[];bloom.resize(960,540);bloom.render(bloomScene,bloomCamera,atlas);
+assert.equal(renders.length,7,'Depth attachment failure falls back to the existing bloom and volume');
+assert.equal(renders[1].hasDepth,0);assert.equal(renders[1].sceneDepth,null);
+rejectDepth=false;
 atlas.dispose();
 renders=[];bloom.setReduced(true);bloom.render(bloomScene,bloomCamera);
 assert.equal(renders.length,1,'Reduced graphics skip all bloom passes');
@@ -296,8 +395,25 @@ for(const mesh of [sourceMesh,opaqueMesh,mirror]){mesh.geometry.dispose();mesh.m
 halo.material.dispose();
 console.log('Bloom checks passed: emissive-only mask, depth, two-pass blur, additive composite, reduced graphics, framebuffer fallback and disposal.');
 
-// Camera-based motion blur: stationary/cut frames and reduced mode do not copy pixels.
+// Shared final pass: grading stays active when only motion blur is disabled.
 const { createMotionBlur, motionBlurStrength, projectCarBounds, motionBlurSettings } = load('motion-blur');
+const { gradeColor, gradingSettings, createColorGradingLut } = load('color-grading');
+assert.deepEqual(gradeColor(0,0,0),[0,0,0]);
+assert.deepEqual(gradeColor(1,1,1),[1,1,1]);
+const cool = gradeColor(.2,.2,.2), warm = gradeColor(.8,.8,.8);
+assert(cool[2]>cool[0] && warm[0]>warm[2],'Neutral shadows cool down and highlights warm up');
+assert(gradeColor(.2,.2,.2)[0] < .2 && gradeColor(.8,.8,.8)[0] > .8);
+assert(gradeColor(1,0,0)[0]>.9 && gradeColor(0,1,0)[1]>.9,'Checkpoint colours stay distinct');
+const lut = createColorGradingLut();
+assert.equal(lut.image.width,256);assert.equal(lut.image.height,128);
+assert.equal(lut.image.data.byteLength,32**3*4);
+assert.equal(lut.colorSpace,THREE.NoColorSpace);assert.equal(lut.minFilter,THREE.LinearFilter);
+for(const [r,g,b] of [[0,0,0],[31,31,31],[17,11,23],[0,31,0],[31,0,0],[14,14,14]]){
+ const x=(b%gradingSettings.columns)*32+r,y=Math.floor(b/gradingSettings.columns)*32+g;
+ const i=(y*256+x)*4;
+ assert.deepEqual(Array.from(lut.image.data.slice(i,i+4)),[...gradeColor(r/31,g/31,b/31).map(v=>Math.round(v*255)),255]);
+}
+lut.dispose();
 assert.equal(motionBlurStrength(0,1/60),0);
 assert(motionBlurSettings.shutter < 1/40 && motionBlurSettings.maxOffset < .055);
 assert.equal(motionBlurStrength(24,1/60),0);
@@ -337,8 +453,10 @@ function moveFrame(speed,cut=false){
  motionCamera.position.z-=.32;motionCamera.lookAt(0,0,-4);motionCamera.updateMatrixWorld(true);
  motion.render(motionCamera,testCar,speed,1/60,cut);
 }
-moveFrame(0);moveFrame(15);assert.equal(motionCopies,0);
-moveFrame(80);assert.equal(motionCopies,1);assert.equal(motionDraws,1);
+moveFrame(0);moveFrame(15);assert.equal(motionCopies,2);assert.equal(motionDraws,2);
+assert.equal(lastMotionMaterial.uniforms.shutterStrength.value,0,'Grade applies even at rest, without blur');
+assert(lastMotionMaterial.fragmentShader.includes('gradeFrame')&&lastMotionMaterial.uniforms.colorLut.value.isDataTexture);
+moveFrame(80);assert.equal(motionCopies,3);assert.equal(motionDraws,3);
 assert(motionRenderer.autoClear);
 assert(lastMotionMaterial.uniforms.shutterStrength.value>0);
 assert.equal(lastMotionMaterial.uniforms.maxOffset.value,motionBlurSettings.maxOffset);
@@ -346,16 +464,17 @@ const delta=lastMotionMaterial.uniforms.currentToPrevious.value;
 const viewPoint=new THREE.Vector4(1,0,-12,1), previous=viewPoint.clone().applyMatrix4(delta);
 const current=viewPoint.clone().applyMatrix4(motionCamera.projectionMatrix);
 assert(Math.abs(previous.x/previous.w-current.x/current.w)>0.0001,'Real camera movement changes projected screen position');
-moveFrame(90,true);assert.equal(motionCopies,1);
-moveFrame(90);assert.equal(motionCopies,1);
-motion.setReduced(true);moveFrame(90);moveFrame(90);assert.equal(motionCopies,1);
+moveFrame(90,true);assert.equal(motionCopies,4);assert.equal(lastMotionMaterial.uniforms.shutterStrength.value,0);
+moveFrame(90);assert.equal(motionCopies,5);assert.equal(lastMotionMaterial.uniforms.shutterStrength.value,0);
+motion.setReduced(true);moveFrame(90);moveFrame(90);assert.equal(motionCopies,5);
 assert.equal(motionDisposed,1,'Reduced graphics free the framebuffer texture');
-motion.setReduced(false);moveFrame(90);moveFrame(90);assert.equal(motionCopies,2);
+motion.setReduced(false);moveFrame(90);moveFrame(90);assert.equal(motionCopies,7);assert(lastMotionMaterial.uniforms.shutterStrength.value>0);
 motion.resize(844,390);assert.equal(motionDisposed,2);
-moveFrame(90);glError=1282;moveFrame(90);assert.equal(motionCopies,3);assert.equal(motionDraws,2);
-moveFrame(90);assert.equal(motionCopies,3,'Failed GPU copy disables further motion-blur attempts');
-motion.dispose();assert.equal(motionDisposed,3);
-console.log('Motion blur checks passed: speed ramp, reprojection, projected car protection, cuts, reduced mode, copy fallback and disposal.');
+glError=1282;moveFrame(90);assert.equal(motionCopies,8);assert.equal(motionDraws,7);
+moveFrame(90);assert.equal(motionCopies,8,'Failed GPU copy disables further final-pass attempts');
+let lutDisposed=false;lastMotionMaterial.uniforms.colorLut.value.addEventListener('dispose',()=>lutDisposed=true);
+motion.dispose();assert.equal(motionDisposed,3);assert(lutDisposed);
+console.log('Color grading and motion blur checks passed: speed ramp, reprojection, projected car protection, cuts, reduced mode, copy fallback and disposal.');
 
 // Noise displacement changes the actual decorative mesh positions, not just texture colour.
 const { valueNoise, displacementNoise, mountainHeight, mountainRings, mountainDetail, displaceBrush } = load('noise-displacement');
@@ -396,7 +515,7 @@ console.log('Noise displacement checks passed: coherent seeded noise, varied ele
 // A single world-fixed direction drives the sky disc, baked shadows and scattering.
 const { createSky, skySun } = load('sky');
 const { sunOffset } = load('visual-theme');
-const sky = createSky();
+const sky = createSky(atmosphere);
 assert(sky.userData.isSky && !sky.frustumCulled && !sky.material.depthWrite);
 assert(sky.material.uniforms.sunDirection.value.distanceTo(new THREE.Vector3(...sunOffset).normalize()) < 1e-8);
 assert(skySun.angularRadius > .01 && skySun.haloRadius > skySun.angularRadius);
@@ -404,5 +523,30 @@ const chase = new THREE.PerspectiveCamera(54,16/9,.1,280);
 chase.position.set(0,4.2,9.2); chase.lookAt(0,1.75,-4.2); chase.updateMatrixWorld(true);
 const sunOnScreen = chase.position.clone().addScaledVector(sky.material.uniforms.sunDirection.value,100).project(chase);
 assert(Math.abs(sunOnScreen.x)<.95 && sunOnScreen.y<.98 && sunOnScreen.y>0,'Sun is in the default chase camera sky');
-sky.geometry.dispose(); sky.material.dispose();
+assert.equal(sky.material.uniforms.noiseMap.value,atmosphere.map);
+assert.equal(sky.material.uniforms.wind.value,atmosphere.wind);
+assert(sky.material.fragmentShader.includes('cloudUv'));
+const { createHdrSkyTexture, sampleHdrSky, hdriDirection, hdrSkySettings, createHdrEnvironment } = load('hdr-sky');
+assert.equal(createHdrEnvironment({capabilities:{isWebGL2:false},extensions:{has:()=>false}}),null,'Unsupported HDR hardware retains procedural sky');
+const sunVector = new THREE.Vector3(...sunOffset).normalize();
+const solar = sampleHdrSky(sunVector);
+assert(solar.r>1 && solar.g>1,'Sun radiance is actually high dynamic range');
+assert(sampleHdrSky(new THREE.Vector3(0,1,0)).r<1,'Sky ambient radiation is below the solar peak');
+for(const v of [.1,.5,.9]) assert(hdriDirection(0,v).distanceTo(hdriDirection(1,v))<1e-8);
+const sourceHdr=createHdrSkyTexture();
+assert.equal(sourceHdr.type,THREE.HalfFloatType);
+assert.equal(sourceHdr.colorSpace,THREE.LinearSRGBColorSpace);
+assert.equal(sourceHdr.mapping,THREE.EquirectangularReflectionMapping);
+assert.equal(sourceHdr.image.width,512);assert.equal(sourceHdr.image.height,256);
+assert.equal(sourceHdr.image.data.length,512*256*4);
+let hdrMax=0;for(let i=0;i<sourceHdr.image.data.length;i+=4)hdrMax=Math.max(hdrMax,THREE.DataUtils.fromHalfFloat(sourceHdr.image.data[i]));
+assert(hdrMax>2 && hdrMax<=hdrSkySettings.sunRadiance,'Encoded half-float image retains solar energy above display range');
+const hdrSky=createSky(atmosphere,sourceHdr);
+assert.equal(hdrSky.material.uniforms.hdrImage.value,sourceHdr);assert.equal(hdrSky.material.uniforms.hdrEnabled.value,1);
+assert(hdrSky.material.fragmentShader.includes('texture2D(hdrImage, hdriUv)'));
+hdrSky.geometry.dispose();hdrSky.material.dispose();sourceHdr.dispose();
+console.log('HDRI checks passed: equirectangular seam, real HDR half-floats, visible sky sampler and unsupported hardware fallback.');
+let atmosphereDisposed=false;atmosphere.map.addEventListener('dispose',()=>atmosphereDisposed=true);
+sky.geometry.dispose(); sky.material.dispose(); atmosphere.dispose();assert(atmosphereDisposed);
+console.log('Atmosphere checks passed: seeded seamless fBm, shared sky/mist texture, animated wind and disposal.');
 console.log('Sky checks passed: world-fixed sun, shared direction and chase-camera visibility.');

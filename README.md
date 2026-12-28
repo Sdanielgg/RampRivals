@@ -36,13 +36,37 @@ As árvores, montanhas e estruturas fixas não precisam de recalcular as suas so
 
 Os materiais emissivos usam `MeshStandardMaterial.emissive` para faróis, travões, letreiro, checkpoints e objetos de competição. Os halos locais são sprites aditivos com uma textura radial de 64×64 gerada por código. O brilho dos travões reage ao comando de travagem local; os checkpoints continuam a usar o estado real da corrida. Os gráficos reduzidos desativam os halos, mas mantêm as cores e os materiais emissivos.
 
+### Normal maps
+
+As nove texturas têm também normal maps procedurais de 128 × 128 px em tangent space. Um campo de alturas derivado do albedo e de noise periódico é convertido em vetores unitários através de diferenças centrais, incluindo nas bordas do tile. As intensidades são diferentes por material: grão no asfalto, sulcos na borracha, irregularidades na pedra e relevo discreto na pintura. O shader PBR amostra a textura linear RGB com o mesmo UV das restantes maps, sem adicionar polígonos, mudar a silhueta ou afetar a física.
+
+### Roughness maps
+
+Cada uma das nove texturas procedurais tem uma roughness map RGBA8 de 128 × 128 px, gerada com o mesmo UV e noise. O canal verde guarda a variação linear da rugosidade, multiplicada pela rugosidade base do material PBR. Pintura e metal têm zonas mais polidas; asfalto, terra, borracha e vegetação mantêm superfícies sobretudo mates. Os mapas são partilhados e reutilizados por material, sem novos modelos ou passes, e libertados ao fechar a cena. A aderência física dos pneus não é alterada.
+
+### Color grading
+
+`src/game/color-grading.ts` gera uma LUT 3D de 32³ cores, guardada em 32 azulejos de uma textura RGBA8 de 256 × 128 px. A curva de contraste, saturação moderada e split toning arrefecem as sombras e aquecem os destaques. A LUT é aplicada após a tonemapping, reflexos, bloom e iluminação volumétrica, na mesma passagem e cópia GPU do motion blur, também quando o carro está parado. O HUD permanece intacto. A qualidade reduzida desativa esta passagem, e contextos sem cópia de framebuffer mantêm a imagem original.
+
 ### Motion blur
 
 `src/game/motion-blur.ts` calcula um vetor de movimento entre as matrizes da câmara atual e anterior. A partir de 24 km/h, cinco amostras do framebuffer espalham o movimento no sentido calculado, com intensidade gradual e limite máximo. A exposição passa de 1/40 para 1/60 s, com menor deslocamento máximo e mistura mais suave. A profundidade aproximada favorece o asfalto próximo e a caixa projetada do carro protege a sua nitidez. A interface continua separada da cena 3D. A câmara livre, reinícios, gráficos reduzidos e dispositivos sem cópia de framebuffer ficam sem este efeito. É uma aproximação de movimento da câmara em screen space, não um motion blur por objeto com vetores de velocidade e profundidade reais.
 
+### Procedural noise atmosférico
+
+`src/game/atmosphere-noise.ts` usa value noise periódico e fBm de quatro oitavas para gerar uma textura RGBA8 de 128 × 128 px. O céu projeta o campo numa camada alta, criando nuvens irregulares em vez de geometria, e a iluminação volumétrica usa outro canal para variar a densidade da névoa no espaço. Ambas partilham a textura e um vetor de vento animado. Os gráficos reduzidos mantêm o céu e o sol, mas omitem as nuvens e o raymarch volumétrico.
+
+### HDRI sky
+
+`src/game/hdr-sky.ts` gera uma imagem equiretangular de 360° de 512 × 256 px em RGBA16F linear. O disco solar guarda radiância superior a 1.0; o céu visível usa a imagem com compressão dos valores altos e mantém a camada animada de nuvens. O PMREM do Three gera uma cubemap pré-filtrada para iluminação e reflexos por imagem (IBL), usada pelos materiais PBR de acordo com a sua rugosidade. A imagem é procedural, não uma fotografia HDRI, e a iluminação ambiente representa o céu base (as nuvens são uma camada dinâmica visual). A pré-filtragem é feita uma vez; GPUs sem renderização half-float mantêm o céu procedural anterior. A qualidade reduzida mantém o céu e desativa a IBL.
+
 ### Céu e sol
 
 O céu usa um shader procedural com gradiente atmosférico, disco solar e halo angular. A mesma direção solar, definida em `visual-theme.ts`, é usada pela luz direcional, pelo atlas de sombras e pela dispersão volumétrica. O céu permanece infinito e visível em qualidade reduzida; a câmara de seguimento foi ligeiramente reenquadrada para mostrar o sol baixo no horizonte.
+
+### Ambient occlusion (SSAO)
+
+Além do AO estático no atlas de baked lighting, `src/game/ambient-occlusion.ts` reconstrói posições e normais aproximadas em view space a partir de uma textura de profundidade de hardware anexada ao framebuffer da máscara de bloom. Doze amostras numa vizinhança de 1,55 m estimam a oclusão junto ao chão, carros, barreiras e outras superfícies visíveis; o efeito desvanece à distância e é limitado a 34%. O resultado é guardado no canal alfa do buffer volumétrico e composto com a imagem antes do bloom, sem um passe adicional. Não é oclusão global nem uma simulação de luz completa. Nos gráficos reduzidos ou em GPUs sem suporte à textura de profundidade, mantém-se o AO pré-calculado; o bloom e a luz volumétrica conservam o caminho anterior.
 
 ### Volumetric light
 

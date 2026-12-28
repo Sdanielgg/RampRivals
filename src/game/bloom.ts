@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createVolumetricLight, volumetricSettings } from './volumetric-light';
+import type { AtmosphereNoise } from './atmosphere-noise';
 
 export const bloomSettings = { maxSize: 512, threshold: .42, strength: .8 } as const;
 
@@ -59,9 +60,14 @@ function target(depthBuffer: boolean) {
 }
 
 /** Low-resolution selective bloom, using ordinary RGBA8 targets rather than HDR/MSAA. */
-export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Object3D) {
+export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Object3D, atmosphere: AtmosphereNoise) {
   const mask = target(true);
-  const volume = createVolumetricLight(renderer);
+  // A sampleable depth attachment gives SSAO precise surface positions on supported GPUs.
+  if (renderer.capabilities?.isWebGL2 || renderer.extensions?.has('WEBGL_depth_texture')) {
+    mask.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    mask.depthTexture.name = 'Ramp Rivals / scene depth';
+  }
+  const volume = createVolumetricLight(renderer, atmosphere);
   const scratch = target(false);
   const black = new THREE.Color(0);
   const previousClearColor = new THREE.Color();
@@ -136,12 +142,23 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
     try {
       if (!checked) {
         const gl = renderer.getContext();
-        for (const buffer of [mask, scratch]) {
-          renderer.setRenderTarget(buffer);
-          if (typeof gl.checkFramebufferStatus === 'function' && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-            supported = false; return false;
-          }
+        const complete = () => typeof gl.checkFramebufferStatus !== 'function'
+          || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        // Some mobile GL implementations advertise depth textures but reject this framebuffer.
+        // In that case keep the old depth renderbuffer and baked AO; bloom/volume still work.
+        let maskComplete = false;
+        try {
+          renderer.setRenderTarget(mask); maskComplete = complete();
+        } catch { maskComplete = false; }
+        if (!maskComplete && mask.depthTexture) {
+          renderer.setRenderTarget(oldTarget);
+          mask.dispose();
+          // Three r162 uses null for an ordinary depth renderbuffer at runtime.
+          (mask as { depthTexture: THREE.DepthTexture | null }).depthTexture = null;
+          renderer.setRenderTarget(mask); maskComplete = complete();
         }
+        renderer.setRenderTarget(scratch);
+        if (!maskComplete || !complete()) { supported = false; return false; }
         checked = true;
       }
       renderer.autoClear = true;

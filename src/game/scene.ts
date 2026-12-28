@@ -20,6 +20,8 @@ import { graphicQuality } from './interface-config';
 import { createLandscape } from './landscape';
 import { RallyLook, sunOffset as daylightOffset } from './visual-theme';
 import { createSky } from './sky';
+import { createHdrEnvironment } from './hdr-sky';
+import { createAtmosphereNoise } from './atmosphere-noise';
 import { createProceduralTextures, textureMesh } from './procedural-textures';
 import { applyBakedLighting, collectStaticCasters, createBakedLighting, markBakedReceiver, type BakedLighting } from './baked-lighting';
 import { createPlanarReflection } from './planar-reflection';
@@ -45,11 +47,14 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   renderer.setClearColor(RallyLook.sky);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  const scene = new THREE.Scene(); scene.add(createSky());
+  const scene = new THREE.Scene();
+  const atmosphere = createAtmosphereNoise();
+  const hdri = createHdrEnvironment(renderer); scene.environment = hdri?.environment ?? null;
+  const sky = createSky(atmosphere, hdri?.image ?? null); scene.add(sky);
   const textures = createProceduralTextures();
   const gpuInstancing = supportsGPUInstancing(renderer);
   const reflections = createPlanarReflection(); scene.add(reflections.mesh);
-  const bloom = createBloom(renderer, reflections.mesh);
+  const bloom = createBloom(renderer, reflections.mesh, atmosphere);
   bloom.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   const motionBlur = createMotionBlur(renderer);
   motionBlur.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -324,6 +329,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
+      atmosphere.advance(dt);
       reflections.update(jeep.body.position); bloom.render(scene, camera,
         challengeScene && challengeLighting ? challengeLighting.occlusion : baseLighting.occlusion);
       motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
@@ -344,7 +350,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
       reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
       decoration.visible = !reduced;
-      for (const name of ['Vegetação rasteira', 'Nuvens geométricas']) {
+      sky.material.uniforms.cloudAmount.value = reduced ? 0 : 1;
+      scene.environment = reduced ? null : hdri?.environment ?? null;
+      for (const name of ['Vegetação rasteira']) {
         const detail = landscape.scenery.getObjectByName(name); if (detail) detail.visible = !reduced;
       }
       textures.setGlowEnabled(!reduced);
@@ -445,7 +453,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
       baseLighting.dispose(); challengeLighting?.dispose();
-      textures.dispose(); renderer.dispose(); physics.dispose();
+      scene.environment = null; hdri?.dispose(); atmosphere.dispose(); textures.dispose(); renderer.dispose(); physics.dispose();
     },
   };
 }

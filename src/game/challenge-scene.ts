@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { batchModel } from './trail-models';
 import { RallyLook, seededRandom } from './visual-theme';
-import { projectUV, textureMesh, type ProceduralTextures } from './procedural-textures';
+import { applySurfaceMaps, projectUV, textureMesh, type ProceduralTextures } from './procedural-textures';
 import { glowSprite, setGlowActive } from './emissive';
 import { markBakedReceiver } from './baked-lighting';
 import { challengeBlocks, challengeGates, challengeHalfWidthAt, challengeHeightAt, challengeRacingLine, challengeRails, challengeSamples, challengeTunnel } from './challenge-course';
@@ -39,7 +39,8 @@ export function createChallengeScene(textures?: ProceduralTextures) {
   const dirt = asphalt.clone();
   if (textures) {
     projectUV(roadGeometry, 3.2, 'ground');
-    asphalt.map = textures.get('asphalt'); dirt.map = textures.get('dirt');
+    applySurfaceMaps(asphalt, textures, 'asphalt');
+    applySurfaceMaps(dirt, textures, 'dirt');
     // Each course sample contributes 14 quads (84 indices). Existing heights and layout are unchanged.
     const dirtStart = 346 * 84; const dirtEnd = 596 * 84;
     roadGeometry.addGroup(0, dirtStart, 0);

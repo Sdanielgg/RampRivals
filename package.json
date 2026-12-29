@@ -67,6 +67,8 @@
     "test:occlusion": "node scripts/check-occlusion.cjs",
     "test:resolution": "node scripts/check-resolution.cjs",
     "test:impostors": "node scripts/check-impostors.cjs",
+    "test:shadows": "node scripts/check-adaptive-shadows.cjs",
+    "test:lod": "node scripts/check-adaptive-lod.cjs",
     "preview:vehicles": "node scripts/preview-vehicles.cjs",
     "test:reconnection": "npm run server:build && node scripts/check-reconnection.cjs",
     "test:challenge": "node scripts/check-challenge.cjs",

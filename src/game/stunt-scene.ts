@@ -12,6 +12,7 @@ import { batchModel } from './trail-models';
 import { addStuntLandscape, stuntGroundGrid, stuntMeadowHeight } from './stunt-landscape';
 import { stuntDirtAt } from './stunt-surfaces';
 import { addStuntWater } from './stunt-water';
+import type { AdaptiveLodTier } from './adaptive-lod';
 
 export function createStuntScene(textures: ProceduralTextures, instanced: boolean) {
   const group = new THREE.Group(); group.name = stuntCourse.name; group.visible = false;
@@ -132,7 +133,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   // The new map has its own silhouette and forestry; no scenery lies over the driving corridor.
   const mountains=addStuntMountains(group,textures,instanced);
   const updatePlants=addStuntLandscape(group,textures,instanced,mountains.mountains);
-  const updateLandscape=(position:THREE.Vector3,reduced:boolean)=>{mountains.update(position,reduced);updatePlants(position,reduced);};
+  const updateLandscape=(position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{mountains.update(position,reduced,quality);updatePlants(position,reduced,quality);};
   // A branded gantry on flat ground; checkpoint side lights leave the jumps unobstructed.
   const finish=stuntPointAt(18);
   const gantry=new THREE.Group();gantry.position.set(finish.x,0,finish.z);gantry.rotation.y=Math.atan2(-finish.dx,-finish.dz);group.add(gantry);

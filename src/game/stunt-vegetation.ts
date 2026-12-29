@@ -5,6 +5,7 @@ import { displacementNoise } from './noise-displacement';
 import { createInstancedBatch,type StaticInstance } from './gpu-instancing';
 import { createPlantGeometry,expandPlantFallback,plantKinds,type PlantKind } from './plant-geometry';
 import { textureMesh,type ProceduralTextures } from './procedural-textures';
+import { keepAdaptivePlant,type AdaptiveLodTier } from './adaptive-lod';
 
 type Footprint={x:number;z:number;radius:number};
 const names:Record<PlantKind,string>={
@@ -74,7 +75,7 @@ export function createStuntVegetationPlacements(mountains:number[][],obstacles:F
 
 export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number){
   const plants=createStuntVegetationPlacements(mountains,obstacles,heightAt);
-  const updates:((position:THREE.Vector3,reduced:boolean)=>void)[]=[];
+  const updates:((position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier)=>void)[]=[];
   const container=new THREE.Group();container.name='Vegetação rasteira procedural';group.add(container);
   for(const kind of plantKinds){
     const items=plants[kind];if(!items.length)continue;
@@ -86,7 +87,7 @@ export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures
       const colors=items.map((_,i)=>{const c=new THREE.Color();batch.getColorAt(i,c);return c;});
       let lastCount=items.length;
       let previous=items.map((_,i)=>i);
-      updates.push((position,reduced)=>{
+      updates.push((position,reduced,quality)=>{
         const distance=vegetationDistance[kind][reduced?1:0];
         const indices:number[]=[];
         for(let i=0;i<items.length;i++){
@@ -96,6 +97,7 @@ export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures
           const fine=kind==='grass'||kind==='dryGrass'||kind==='wildflowers';
           // Distant fine vegetation remains visible with a stable thinned layer rather than every blade.
           if(fine&&d2>(reduced?30:58)**2&&i%3!==0)continue;
+          if(!keepAdaptivePlant(kind,i,d2,reduced,quality))continue;
           if(d2<=distance**2)indices.push(i);
         }
         const same=indices.length===lastCount&&indices.every((v,i)=>previous[i]===v);
@@ -125,10 +127,10 @@ export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures
     mesh.name=names[kind];mesh.receiveShadow=true;mesh.userData.plantKind=kind;mesh.userData.plantCount=items.length;
     container.add(mesh);
   }
-  let previous=new THREE.Vector3(Infinity,0,Infinity),lastReduced=false;
-  return (position:THREE.Vector3,reduced:boolean)=>{
-    if(reduced===lastReduced&&previous.distanceToSquared(position)<16)return;
-    previous=previous.copy(position);lastReduced=reduced;updates.forEach(update=>update(position,reduced));
+  let previous=new THREE.Vector3(Infinity,0,Infinity),lastReduced=false,lastQuality:AdaptiveLodTier=0;
+  return (position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{
+    if(reduced===lastReduced&&quality===lastQuality&&previous.distanceToSquared(position)<16)return;
+    previous=previous.copy(position);lastReduced=reduced;lastQuality=quality;updates.forEach(update=>update(position,reduced,quality));
   };
 }
 

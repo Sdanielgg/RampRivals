@@ -7,6 +7,7 @@ import { textureMesh, type ProceduralTextures, type TextureKind } from './proced
 import { treeSpecies,treeDimensions,type TreeSpecies } from './tree-geometry';
 import { createTreeLOD } from './tree-lod';
 import { addStuntVegetation } from './stunt-vegetation';
+import type { AdaptiveLodTier } from './adaptive-lod';
 
 export const stuntGroundGrid = { size: 1440, divisions: 144, centerX: 650 } as const;
 
@@ -118,6 +119,6 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
   batch('Lajes de xisto',displaceBrush(new THREE.DodecahedronGeometry(1,0),.26,918),slate,'stone',1.6);
   batch('Arenito erodido',displaceBrush(new THREE.IcosahedronGeometry(1,1),.38,967),sandstone,'stone',1.5);
   const updateVegetation=addStuntVegetation(group,textures,instanced,mountains,occupied,stuntMeadowSurface);
-  return (position:THREE.Vector3,reduced:boolean)=>{updateTrees(position,reduced);updateVegetation(position,reduced);};
+  return (position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{updateTrees(position,reduced,quality);updateVegetation(position,reduced,quality);};
 }
 

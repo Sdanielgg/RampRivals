@@ -5,6 +5,7 @@ import { displacementNoise, valueNoise } from './noise-displacement';
 import { PaintedMesh, seededRandom } from './visual-theme';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { createImpostorBatch } from './tree-impostor';
+import { lodProfiles,type AdaptiveLodTier } from './adaptive-lod';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
 
 type Peak = [x:number,z:number,radius:number,height:number];
@@ -176,14 +177,16 @@ export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,
     };
   }else distantBatch('Bosques do horizonte',treeGeometry,trees);
   distantBatch('Rochedos distantes',new THREE.IcosahedronGeometry(1,0),rocks);
-  return {mountains:close,update(position:THREE.Vector3,reduced:boolean){
+  let previousMountainQuality:AdaptiveLodTier=0;
+  return {mountains:close,update(position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0){
     updateForest?.(position,reduced);
+    const qualityChanged=previousMountainQuality!==quality;previousMountainQuality=quality;
     for(const entry of entries){
       const [x,z,r]=entry.peak;
       const distance=Math.hypot(position.x-x,position.z-z)-r;
-      const near=reduced?mountainLOD.near*.55:mountainLOD.near;
-      const mid=reduced?mountainLOD.mid*.7:mountainLOD.mid;
-      const next=distance<near+(entry.tier===0?18:-18)?0:distance<mid+(entry.tier<=1?25:-25)?1:2;
+      const near=(reduced?mountainLOD.near*.55:mountainLOD.near)*lodProfiles[quality].mountainNear;
+      const mid=(reduced?mountainLOD.mid*.7:mountainLOD.mid)*lodProfiles[quality].mountainMid;
+      const next=distance<near+(qualityChanged?0:entry.tier===0?18:-18)?0:distance<mid+(qualityChanged?0:entry.tier<=1?25:-25)?1:2;
       if(next!==entry.tier){entry.tier=next;entry.meshes.forEach((mesh,i)=>mesh.visible=i===next);}
     }
   }};

@@ -36,6 +36,8 @@ import { mountainDetail } from './noise-displacement';
 import { createBloom } from './bloom';
 import { createMotionBlur } from './motion-blur';
 import { createResolutionScaler,renderAdaptiveFrame } from './dynamic-resolution';
+import { createAdaptiveShadowResolution,applyShadowResolution } from './adaptive-shadows';
+import { createAdaptiveLOD } from './adaptive-lod';
 
 const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{}};
 
@@ -82,7 +84,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const hemisphere=new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8);scene.add(hemisphere);
   const sun = new THREE.DirectionalLight('#fff0cb', 3.2);
   sun.position.set(...daylightOffset); sun.castShadow = true;
-  sun.shadow.mapSize.set(graphicQuality.shadowMapSize, graphicQuality.shadowMapSize);
+  const shadowQuality=createAdaptiveShadowResolution(Math.min(graphicQuality.shadowMapSize,renderer.capabilities.maxTextureSize));
+  sun.shadow.mapSize.set(shadowQuality.size,shadowQuality.size);
   Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 0.5, far: 70 });
   sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.08;
   scene.add(sun, sun.target);
@@ -190,6 +193,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   let width = gl.drawingBufferWidth;
   let height = gl.drawingBufferHeight;
   const resolution=createResolutionScaler();
+  const adaptiveLOD=createAdaptiveLOD();
   let renderWidth=width,renderHeight=height;
   function resizeWorld(size:{width:number;height:number}){
     if(renderWidth===size.width&&renderHeight===size.height)return;
@@ -343,7 +347,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
       renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
-      resolution.pause();resizeWorld({width,height});
+      resolution.pause();shadowQuality.pause();adaptiveLOD.pause();resizeWorld({width,height});
     }
     const portrait = width < height;
     const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challenge.status().courseId === 'challenge' && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
@@ -381,13 +385,17 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
-      if (challengeScene && 'updateLandscape' in challengeScene) challengeScene.updateLandscape(camera.position,reducedGraphics);
+      if(!motionBlur.canPresentScaled(width,height))resolution.disable();
+      const scale=resolution.sample(frameInterval);
+      if(!reducedGraphics)applyShadowResolution(sun.shadow,shadowQuality.sample(frameInterval,scale));
+      if(challengeScene && 'updateLandscape' in challengeScene){
+        const tier=adaptiveLOD.sample(frameInterval,scale,reducedGraphics?0:shadowQuality.size,resolution.enabled);
+        challengeScene.updateLandscape(camera.position,reducedGraphics,tier);
+      }else adaptiveLOD.pause();
       refreshChallengeSectors?.();
       atmosphere.advance(dt);
       reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt);
       const occlusion=challengeOcclusion??baseOcclusion;
-      if(!motionBlur.canPresentScaled(width,height))resolution.disable();
-      const scale=resolution.sample(frameInterval);
       const atlas=challengeScene?(challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;
       try {
         occlusion.apply(camera);
@@ -397,7 +405,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
           ()=>resolution.disable());
       } finally { occlusion.restore(); }
       gl.endFrameEXP();
-    } else {motionBlur.reset();resolution.pause();}
+    } else {motionBlur.reset();resolution.pause();shadowQuality.pause();adaptiveLOD.pause();}
     frameInfo.speed = telemetry.speed; frameInfo.reverse = telemetry.reverse;
     frameInfo.engineSpeed = Math.abs(telemetry.longitudinalSpeed ?? telemetry.speed);
     frameInfo.gear = telemetry.gear; frameInfo.shiftGain = telemetry.shiftGain;
@@ -407,10 +415,10 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   }
   return {
     frame,
-    pauseResolution(){resolution.pause();},
-    resolutionStatus(){return {scale:resolution.scale,width:renderWidth,height:renderHeight,nativeWidth:width,nativeHeight:height};},
+    pauseResolution(){resolution.pause();shadowQuality.pause();adaptiveLOD.pause();},
+    resolutionStatus(){return {scale:resolution.scale,width:renderWidth,height:renderHeight,nativeWidth:width,nativeHeight:height,shadowMapSize:reducedGraphics?0:shadowQuality.size,lodTier:adaptiveLOD.tier};},
     setReducedGraphics(reduced: boolean) {
-      reducedGraphics = reduced;resolution.pause();
+      reducedGraphics = reduced;resolution.pause();shadowQuality.pause();adaptiveLOD.pause();
       // Only visual detail changes. Track surfaces, barriers, checkpoints,
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;

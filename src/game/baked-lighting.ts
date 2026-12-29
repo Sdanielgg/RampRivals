@@ -8,7 +8,7 @@ export type BakeBounds = { minX: number; maxX: number; minZ: number; maxZ: numbe
 export const bakeBounds = { minX: -336, maxX: 264, minZ: -264, maxZ: 264 } as const;
 export const bakeSize = 1024;
 export const bakedCasterHeight = 64;
-const sunProjection = { x: -sunOffset[0] / sunOffset[1], z: -sunOffset[2] / sunOffset[1] };
+
 
 type BakedPixels = { occlusion: Uint8Array<ArrayBuffer>; irradiance: Uint8Array<ArrayBuffer>; size: number };
 type UV = [number, number];
@@ -44,7 +44,8 @@ function atlasPoint(x: number, z: number, size: number, bounds: BakeBounds): UV 
 }
 
 /** Project real static mesh triangles onto the reference ground plane. */
-function projectCasters(casters: THREE.Mesh[], size: number, bounds: BakeBounds) {
+function projectCasters(casters: THREE.Mesh[], size: number, bounds: BakeBounds, light:readonly [number,number,number]) {
+  const sunProjection={x:-light[0]/light[1],z:-light[2]/light[1]};
   const shadow = new Uint8Array(size * size);
   const contact = new Uint8Array(size * size);
   const top = new Uint8Array(size * size);
@@ -112,8 +113,8 @@ function soften(mask: Uint8Array, size: number, radius: number) {
  * The lightmap stores
  * an approximation of diffuse bounce (warmer open terrain, cooler shaded zones).
  */
-export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize, bounds: BakeBounds = bakeBounds): BakedPixels {
-  const raw = projectCasters(casters, size, bounds);
+export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize, bounds: BakeBounds = bakeBounds,light:readonly [number,number,number]=sunOffset): BakedPixels {
+  const raw = projectCasters(casters, size, bounds,light);
   const sun = soften(raw.shadow, size, 1);
   const ao = soften(raw.contact, size, 3);
   const occlusion = new Uint8Array(size * size * 4);
@@ -137,10 +138,10 @@ export function bakeLightPixels(casters: THREE.Mesh[], size = bakeSize, bounds: 
 
 // Same procedural map every session. Cache only the two immutable CPU atlases;
 // each scene owns and disposes its own GPU texture objects.
-const bakedCache = new Map<'serra' | 'challenge' | 'stunt', BakedPixels>();
-export function createBakedLighting(casters: THREE.Mesh[], mode: 'serra' | 'challenge' | 'stunt', bounds: BakeBounds = bakeBounds) {
+const bakedCache = new Map<'serra' | 'challenge' | 'stunt' | 'valley' | 'moon', BakedPixels>();
+export function createBakedLighting(casters: THREE.Mesh[], mode: 'serra' | 'challenge' | 'stunt' | 'valley' | 'moon', bounds: BakeBounds = bakeBounds,light:readonly [number,number,number]=sunOffset) {
   let data = bakedCache.get(mode);
-  if (!data) { data = bakeLightPixels(casters, bakeSize, bounds); bakedCache.set(mode, data); }
+  if (!data) { data = bakeLightPixels(casters, bakeSize, bounds,light); bakedCache.set(mode, data); }
   const makeMap = (pixels: Uint8Array<ArrayBuffer>, name: string) => {
     const map = new THREE.DataTexture(pixels, data.size, data.size, THREE.RGBAFormat, THREE.UnsignedByteType);
     map.name = name; map.userData.bakeBounds = bounds;

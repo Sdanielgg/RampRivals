@@ -101,7 +101,7 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
   const [camera, setCamera] = useState(0);
   const selectedVehicle = useRef<VehicleId>(initialCar);
   const [vehicleId, setVehicleId] = useState<VehicleId>(initialCar);
-  const [location, setLocation] = useState<TestLocation>(course === 'challenge' || course === 'stunt' || course === 'city' ? 'garage' : course);
+  const [location, setLocation] = useState<TestLocation>(course === 'challenge' || course === 'stunt' || course === 'city' || course === 'valley' || course === 'moon' ? 'garage' : course);
   const resetLocation = useRef<TestLocation>(course === 'race' ? 'race' : 'garage');
   const garageVisible = useRef(false);
   const [garageOpen, setGarageOpen] = useState(false);
@@ -273,7 +273,7 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
         return;
       }
       const key = keyMap[event.key] ?? keyMap[event.key.toLowerCase()];
-      if ((key === 'flipForward' || key === 'flipBackward') && onlineState.current.tournament?.phase !== 'race' && !((challengeState.current.courseId === 'stunt' || challengeState.current.courseId === 'city') && challengeState.current.phase === 'running')) return;
+      if ((key === 'flipForward' || key === 'flipBackward') && onlineState.current.tournament?.phase !== 'race' && !((challengeState.current.courseId === 'stunt' || challengeState.current.courseId === 'city' || challengeState.current.courseId === 'valley' || challengeState.current.courseId === 'moon') && challengeState.current.phase === 'running')) return;
       if (key) unlockSound();
       if (key) { event.preventDefault(); if (!keyboard.current[key]) { keyboard.current[key] = true; updatePressed(); } }
       if (event.key === 'Escape' && !event.repeat) openTools();
@@ -453,7 +453,7 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
         <DrivingControls availableWidth={width - Math.max(insets.left, 12) - Math.max(insets.right, 12)} height={height} preferences={preferences} pressed={pressedControls}
           speed={telemetry.speed} reverse={telemetry.reverse} showAir={true} disabled={!ready || !!error}
           onHold={holdControl} onRelease={releaseControl} onHorn={honk} hornPressed={hornPressed} />
-        {!compact && <Text style={styles.hint} pointerEvents="none">{camera === 2 ? 'Arrasta na zona livre para rodar a câmara.' : Platform.OS === 'web' ? (challengeStatus.courseId === 'stunt' || challengeStatus.courseId === 'city') && challengeStatus.phase !== 'idle' ? 'WASD / setas · Q/E flips · Espaço trava · R recuperar' : 'WASD / setas · Espaço trava · C câmara · R recuperar · Esc menu' : 'Mantém os pedais premidos · Ajusta o tamanho em Menu'}</Text>}
+        {!compact && <Text style={styles.hint} pointerEvents="none">{camera === 2 ? 'Arrasta na zona livre para rodar a câmara.' : Platform.OS === 'web' ? (challengeStatus.courseId === 'stunt' || challengeStatus.courseId === 'city' || challengeStatus.courseId === 'valley' || challengeStatus.courseId === 'moon') && challengeStatus.phase !== 'idle' ? 'WASD / setas · Q/E flips · Espaço trava · R recuperar' : 'WASD / setas · Espaço trava · C câmara · R recuperar · Esc menu' : 'Mantém os pedais premidos · Ajusta o tamanho em Menu'}</Text>}
       </View>
     </View>
     <Modal visible={toolsOpen} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={closeTools}>
@@ -481,6 +481,8 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
               <Pressable accessibilityRole="button" disabled={vehicleSelectionDisabled} onPress={() => { closeTools(); openGarage(); }} style={[styles.primaryAction, vehicleSelectionDisabled && styles.disabled]}><Text style={styles.primaryActionIcon}>▱</Text><View style={styles.primaryActionCopy}><Text style={styles.primaryActionTitle}>Veículo</Text><Text style={styles.primaryActionMeta}>{vehicles[vehicleId].name}</Text></View><Text style={styles.primaryActionChevron}>›</Text></Pressable>
               <Pressable accessibilityRole="button" disabled={!ready || !!online.room} onPress={() => { closeTools(); openChallengeMenuFor('stunt'); }} style={[styles.primaryAction, (!ready || !!online.room) && styles.disabled]}><Text style={styles.primaryActionIcon}>◉</Text><View style={styles.primaryActionCopy}><Text style={styles.primaryActionTitle}>Rota dos Cumes</Text><Text style={styles.primaryActionMeta}>3 voltas</Text></View><Text style={styles.primaryActionChevron}>›</Text></Pressable>
               <Pressable accessibilityRole="button" disabled={!ready || !!online.room} onPress={() => { closeTools(); openChallengeMenuFor('city'); }} style={[styles.primaryAction, (!ready || !!online.room) && styles.disabled]}><Text style={styles.primaryActionIcon}>△</Text><View style={styles.primaryActionCopy}><Text style={styles.primaryActionTitle}>Cidade Néon</Text><Text style={styles.primaryActionMeta}>3 voltas</Text></View><Text style={styles.primaryActionChevron}>›</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={!ready || !!online.room} onPress={() => { closeTools(); openChallengeMenuFor('valley'); }} style={[styles.primaryAction, (!ready || !!online.room) && styles.disabled]}><Text style={styles.primaryActionIcon}>△</Text><View style={styles.primaryActionCopy}><Text style={styles.primaryActionTitle}>Vale Dourado</Text><Text style={styles.primaryActionMeta}>3 voltas</Text></View><Text style={styles.primaryActionChevron}>›</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={!ready || !!online.room} onPress={() => { closeTools(); openChallengeMenuFor('moon'); }} style={[styles.primaryAction, (!ready || !!online.room) && styles.disabled]}><Text style={styles.primaryActionIcon}>△</Text><View style={styles.primaryActionCopy}><Text style={styles.primaryActionTitle}>Circuito Lunar</Text><Text style={styles.primaryActionMeta}>3 voltas</Text></View><Text style={styles.primaryActionChevron}>›</Text></Pressable>
             </View>
             <Text style={styles.menuSection}>Mais opções</Text>
             <View style={styles.optionRow}>

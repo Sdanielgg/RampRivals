@@ -9,8 +9,8 @@ import * as THREE from 'three';
  * frame, and the physics/collision representation is not involved.
  */
 export function createMobileCityBatches(root:THREE.Object3D){
-  const CELL=80,RANGE=330,REFRESH=20;
-  const entries:{mesh:THREE.InstancedMesh;cells:{x:number;z:number;matrices:Float32Array;colors:Float32Array|null;count:number}[]}[]=[];
+  const CELL=80,RANGE=330,LUMINOUS_RANGE=440,REFRESH=20;
+  const entries:{mesh:THREE.InstancedMesh;range:number;cells:{x:number;z:number;matrices:Float32Array;colors:Float32Array|null;count:number}[]}[]=[];
   root.traverse(o=>{
     if(!(o instanceof THREE.InstancedMesh)||o.userData.treeLOD!==undefined||!o.userData.citySector)return;
     o.userData.mobileCompact=true;
@@ -29,18 +29,18 @@ export function createMobileCityBatches(root:THREE.Object3D){
       return {x:g.x,z:g.z,matrices:packed,colors:packedColors,count:g.indices.length};
     });
     o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);o.instanceColor?.setUsage(THREE.DynamicDrawUsage);
-    entries.push({mesh:o,cells});
+    entries.push({mesh:o,range:o.userData.cityLuminous?LUMINOUS_RANGE:RANGE,cells});
   });
   let lastX=Infinity,lastZ=Infinity;
   return (position:THREE.Vector3)=>{
     if((position.x-lastX)**2+(position.z-lastZ)**2<REFRESH*REFRESH)return;
     lastX=position.x;lastZ=position.z;
-    for(const {mesh,cells} of entries){
+    for(const {mesh,cells,range} of entries){
       const matrices=mesh.instanceMatrix.array as Float32Array,colors=mesh.instanceColor?.array as Float32Array|undefined;
       let count=0;
       for(const cell of cells){
         const dx=Math.max(cell.x-position.x,0,position.x-cell.x-CELL),dz=Math.max(cell.z-position.z,0,position.z-cell.z-CELL);
-        if(dx*dx+dz*dz>RANGE*RANGE)continue;
+        if(dx*dx+dz*dz>range*range)continue;
         matrices.set(cell.matrices,count*16);if(colors&&cell.colors)colors.set(cell.colors,count*3);count+=cell.count;
       }
       mesh.count=count;mesh.visible=count>0;

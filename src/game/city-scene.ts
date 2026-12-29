@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { cityCourse,cityLength,cityGates,cityJumps,cityRoadSamples,cityPointAt,cityHeightAt,cityHalfRoad,cityTileSize,cityTerrains,cityStreetX,cityStreetZ,citySidewalks,cityCurves,cityBounds,cityBuildings,cityBarriers,cityIntersections,citySigns,cityStreetLamps,cityLightSources } from './city-course';
 import { createCityLighting } from './city-lighting';
+import { createCityLightPool } from './city-light-pool';
 import { createCityRain } from './city-rain';
 import { createCitySurfaceMaps,type CityTextureKind } from './city-surface-textures';
 import { addCityStreets } from './city-street-decor';
@@ -205,7 +206,7 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     if(instanced)mesh=createInstancedBatch(name,geometry,items,materialType==='steel'?.52:.83);
     else {const b=new PaintedMesh();items.forEach(i=>b.primitive(geometry,i.position,i.scale,i.color,i.yaw));geometry.dispose();mesh=b.mesh(name);}
     const mat=mesh.material as THREE.MeshStandardMaterial;
-    if(emission){mat.emissive.set(emission);mat.emissiveIntensity=intensity;mat.roughness=.32;}
+    if(emission){mat.emissive.set(emission);mat.emissiveIntensity=intensity;mat.roughness=.32;mesh.userData.cityLuminous=true;}
     if(materialType)surfaceMaps.apply(mesh,materialType);
     mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.citySector=true;mesh.userData.cityScenery=!name.startsWith('Edifícios');
     group.add(mesh);
@@ -293,15 +294,10 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
   const occlusion=createOcclusionCulling(occluders,collectOcclusionCandidates(group));
   // A bounded pool lights both the car and nearby objects; the baked atlas
   // covers more distant streetlights without hundreds of dynamic lights.
-  const points=Array.from({length:mobile?2:5},()=>{const l=new THREE.PointLight('#ffc080',0,35,2);group.add(l);return l;});
+  const lamps=createCityLightPool(group,[...cityLightSources,...cityTerraceLights],mobile);
   const heads=(mobile?[-1]:[-1,1]).map(()=>{const l=new THREE.SpotLight('#d3eaff',155,48,.43,.65,2);group.add(l,l.target);return l;});
-  let lastX=Infinity,lastZ=Infinity,lastReduced=false;
-  function updateLights(position:THREE.Vector3,rotation:THREE.Quaternion,reduced:boolean){
-    if((position.x-lastX)**2+(position.z-lastZ)**2>(mobile?64:9)||reduced!==lastReduced){
-      lastX=position.x;lastZ=position.z;lastReduced=reduced;
-      const nearest=[...cityLightSources,...cityTerraceLights].map(s=>({s,d:(s.x-position.x)**2+(s.z-position.z)**2})).sort((a,b)=>a.d/Math.sqrt(a.s.strength)-b.d/Math.sqrt(b.s.strength)).slice(0,5);
-      points.forEach((l,i)=>{const n=nearest[i];const active=!!n&&i<(reduced?2:5)&&n.d<35**2;l.visible=mobile||active;if(n){l.position.set(n.s.x,n.s.y,n.s.z);l.color.set(n.s.color);l.intensity=active?n.s.strength:0;}});
-    }
+  function updateLights(position:THREE.Vector3,rotation:THREE.Quaternion,reduced:boolean,dt=1/60){
+    lamps.update(position,reduced,dt);
     heads.forEach((l,i)=>{
       l.visible=!reduced||i===0;const side=i===0?-1:1;
       l.position.copy(new THREE.Vector3(side*.66,.45,-1.76).applyQuaternion(rotation).add(position));

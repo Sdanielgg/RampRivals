@@ -42,7 +42,7 @@ export function stuntMeadowSurface(x: number, z: number) {
 }
 
 type Mountain = number[];
-export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextures, instanced: boolean, mountains: Mountain[]) {
+export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextures, instanced: boolean, mountains: Mountain[], mobile=false) {
   const random = seededRandom(9402);
   const occupied: { x: number; z: number; radius: number }[] = [];
   const clear = (x: number, z: number, radius: number) =>
@@ -113,12 +113,12 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
       put(scrub,x,stuntMeadowSurface(x,z)+radius*.25,z,radius,radius*.58,radius,random()*6.28,choice(greens));
     }
   }
-  const updateTrees=createTreeLOD(group,textures,instanced,trees);
+  const updateTrees=createTreeLOD(group,textures,instanced,trees,'summer',mobile);
   batch('Matos baixos',displaceBrush(new THREE.IcosahedronGeometry(1,0),.24,620),scrub,'foliage',1.2);
   batch('Blocos de granito',displaceBrush(new THREE.IcosahedronGeometry(1,1),.32,905),granite,'stone',1.6);
   batch('Lajes de xisto',displaceBrush(new THREE.DodecahedronGeometry(1,0),.26,918),slate,'stone',1.6);
   batch('Arenito erodido',displaceBrush(new THREE.IcosahedronGeometry(1,1),.38,967),sandstone,'stone',1.5);
-  const updateVegetation=addStuntVegetation(group,textures,instanced,mountains,occupied,stuntMeadowSurface);
+  const updateVegetation=addStuntVegetation(group,textures,instanced,mountains,occupied,stuntMeadowSurface,mobile);
   return (position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{updateTrees(position,reduced,quality);updateVegetation(position,reduced,quality);};
 }
 

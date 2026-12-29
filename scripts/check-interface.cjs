@@ -39,7 +39,7 @@ async function main() {
   const displayed=text(Hud({online}));for(const expected of ['3 / 15','440','0.0 / 18','2 × 360°','50 pendente','10 moedas a guardar','Sem combustível','4 /13'])assert(displayed.includes(expected),`HUD exposes ${expected}: ${displayed}`);
   assert(text(Hud({online:{...online,tournament:{...online.tournament,phase:'countdown',countdown:2.1}}})).includes('Partida em 3'));
   const compact=text(Hud({online,compact:true}));for(const expected of ['440 moedas','0.0/18 L','3 / 15','50 pendente'])assert(compact.includes(expected),`Compact HUD exposes ${expected}`);
-  const {playableCourses,resolvePlayableCourse}=load('game/playable-courses');assert.deepEqual(Object.keys(playableCourses),['stunt','city']);for(const old of ['garage','race','trail','challenge',undefined])assert.equal(resolvePlayableCourse(old),'stunt');assert.equal(resolvePlayableCourse('city'),'city');
+  const {playableCourses,resolvePlayableCourse}=load('game/playable-courses');assert.deepEqual(Object.keys(playableCourses),['stunt','city','valley','moon']);for(const old of ['garage','race','trail','challenge',undefined])assert.equal(resolvePlayableCourse(old),'stunt');assert.equal(resolvePlayableCourse('city'),'city');assert.equal(resolvePlayableCourse('valley'),'valley');assert.equal(resolvePlayableCourse('moon'),'moon');
   const Guide=load('components/mode-instructions').default;const help=text(Guide());for(const mode of ['Rota dos Cumes','Competição','nove checkpoints','sem acrescentar tempo','Cidade Néon','15','360°','individuais'])assert(help.includes(mode));
   for(const file of ['hooks/use-game-feedback','hooks/use-game-feedback.web']) {
     let pulses=[];let cleanups=[];

@@ -27,6 +27,7 @@ const scattering = `
   uniform sampler2D sunAtlas;
   uniform sampler2D noiseMap;
   uniform float mistScale;
+  uniform float mistBaseHeight;
   uniform float cityMistEnabled;
   uniform sampler2D cityMistLights;
   uniform int raySteps;
@@ -75,7 +76,7 @@ const scattering = `
       vec3 p = origin + rayWorld * ((from + to) * 0.5);
       // Coherent world-space mist pockets drift with the same wind as the cloud layer.
       float mist = texture2D(noiseMap, (p.xz + p.y * vec2(0.4, -0.17)) * 0.018 + wind * 2.0).g;
-      float density = 0.026 * mistScale * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y)
+      float density = 0.026 * mistScale * exp(-max(0.0, p.y-mistBaseHeight) / 11.0) * smoothstep(-0.2, 1.1, p.y-mistBaseHeight)
         * mix(0.50, 1.60, mist);
       if(cityMistEnabled>0.5){
         // Wet night air: denser near the road, thinning above the canopy.
@@ -123,7 +124,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
       inverseProjection: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() },
       atlasBounds: { value: new THREE.Vector4(bakeBounds.minX, bakeBounds.minZ,
         bakeBounds.maxX - bakeBounds.minX, bakeBounds.maxZ - bakeBounds.minZ) },
-      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},cityMistEnabled:{value:0},cityMistLights:{value:null},raySteps:{value:volumetricSettings.steps},
+      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},mistBaseHeight:{value:0},cityMistEnabled:{value:0},cityMistLights:{value:null},raySteps:{value:volumetricSettings.steps},
     },
     vertexShader: vertex, fragmentShader: scattering, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -142,6 +143,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
   let tier:PostProcessingTier=0;
   return {
     setQuality(next:PostProcessingTier){tier=next;march.uniforms.raySteps.value=postProfiles[tier].raySteps;},
+    setSunDirection(direction:THREE.Vector3,baseHeight=0){march.uniforms.lightDirection.value.copy(direction).normalize();march.uniforms.mistBaseHeight.value=baseHeight;},
     setMistScale(scale:number){march.uniforms.mistScale.value=THREE.MathUtils.clamp(scale,0,1.5);},
     setCityMist(lightmap:THREE.Texture|null){march.uniforms.cityMistEnabled.value=lightmap?1:0;march.uniforms.cityMistLights.value=lightmap;},
     prepare(mask: THREE.WebGLRenderTarget, camera: THREE.Camera, atlas: THREE.Texture) {

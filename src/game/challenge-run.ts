@@ -1,9 +1,11 @@
 import { challengeCourse, challengeGates, challengeHeightAt, challengeSpawn } from './challenge-course';
 import { stuntCourse, stuntGates, stuntHeightAt, stuntSpawn } from './stunt-course';
 import { cityCourse,cityGates,cityHeightAt,citySpawn } from './city-course';
+import { valleyCourse,valleyGates,valleyHeightAt,valleySpawn } from './valley-course';
+import { moonCourse,moonGates,moonHeightAt,moonSpawn } from './moon-course';
 import { defaultVehicleId,type VehicleId } from './vehicles';
 
-export type LocalCourseId = 'challenge' | 'stunt' | 'city';
+export type LocalCourseId = 'challenge' | 'stunt' | 'city' | 'valley' | 'moon';
 type Position = { x: number; y: number; z: number };
 export type ChallengeStatus = {
   courseId: LocalCourseId; courseName: string; lap: number; laps: number;
@@ -19,6 +21,8 @@ export function formatRaceTime(seconds: number) {
   return `${minutes}:${secs}.${(ticks % 100).toString().padStart(2, '0')}`;
 }
 export function localCourse(id: LocalCourseId) {
+  if(id==='moon')return {...moonCourse,gates:moonGates,spawn:moonSpawn,heightAt:moonHeightAt,gateClearance:24};
+  if(id==='valley')return {...valleyCourse,gates:valleyGates,spawn:valleySpawn,heightAt:valleyHeightAt,gateClearance:18};
   if(id==='city')return { ...cityCourse,gates:cityGates,spawn:citySpawn,heightAt:cityHeightAt,gateClearance:20 };
   return id === 'stunt'
     ? { ...stuntCourse, gates: stuntGates, spawn: stuntSpawn, heightAt: stuntHeightAt, gateClearance: 20 }

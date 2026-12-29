@@ -16,7 +16,7 @@ function bakeCity():CityPixels{
     for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++)f(j*size+i,cityBounds.minX+(i+.5)*w/size,cityBounds.minZ+(j+.5)*h/size);
   }
   for(const light of [...cityLightSources,...cityTerraceLights]){
-    const color=new THREE.Color(light.color),radius=light.strength>100?25:15;
+    const color=new THREE.Color(light.color),radius=light.strength>100?29:18;
     region(light.x,light.z,radius,radius,(i,x,z)=>{
       const d=Math.hypot(x-light.x,z-light.z);if(d>=radius)return;
       const strength=(1-THREE.MathUtils.smoothstep(d/radius,0,1))*Math.min(.46,light.strength/330);

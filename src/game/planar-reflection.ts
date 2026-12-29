@@ -6,6 +6,7 @@ import { seededRandom } from './visual-theme';
 import type { ProceduralTextures } from './procedural-textures';
 import { stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } from './stunt-surfaces';
 import { cityBounds } from './city-course';
+import { valleyCenterX,valleyRiverCenter,valleyRiverHalfWidth,valleyWaterLevel } from './valley-course';
 import { createCityReflectionSurface,cityReflectionHeight } from './city-reflection';
 
 export const reflectionZones = [
@@ -15,7 +16,8 @@ export const reflectionZones = [
 export const reflectionSize = { width: 384, height: 256 } as const;
 
 const puddleZones = stuntPuddles.map(puddle => ({ ...puddleCenter(puddle), range: 48 }));
-export function reflectionNear(x: number, z: number, stunt: boolean|'city' = false) {
+export function reflectionNear(x: number, z: number, stunt: boolean|'city'|'valley' = false) {
+  if(stunt==='valley')return Math.abs(x-valleyCenterX)<300&&Math.abs(z)<470;
   if(stunt==='city')return x>=cityBounds.minX-10&&x<=cityBounds.maxX+10&&z>=cityBounds.minZ-10&&z<=cityBounds.maxZ+10;
   return (stunt ? puddleZones : reflectionZones).some(zone => Math.hypot(x - zone.x, z - zone.z) < zone.range);
 }
@@ -91,6 +93,19 @@ function stuntReflectionGeometry() {
   return geometry;
 }
 
+function valleyReflectionGeometry(){
+  const positions:number[]=[],strength:number[]=[],indices:number[]=[],rows=120,cols=6;
+  for(let i=0;i<=rows;i++){
+    const z=-960+i*1920/rows,center=valleyRiverCenter(z),width=valleyRiverHalfWidth(z)+2.5;
+    for(let j=0;j<=cols;j++){
+      const lateral=j/cols*2-1;positions.push(center+width*lateral,-z,0);strength.push(1-Math.pow(Math.abs(lateral),5));
+      if(i<rows&&j<cols){const a=i*(cols+1)+j,b=a+cols+1;indices.push(a,b,a+1,a+1,b,b+1);}
+    }
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('reflectStrength',new THREE.Float32BufferAttribute(strength,1));geo.setIndex(indices);geo.computeVertexNormals();geo.computeBoundingSphere();return geo;
+}
+
 const shader = {
   name: 'RampRivalsPlanarReflection',
   uniforms: {
@@ -100,7 +115,7 @@ const shader = {
     waterNormal: { value: null },
     waterRoughness: { value: null },
     waterOffset: { value: new THREE.Vector2() },
-    waterMode: { value: 0 },
+    waterMode: { value: 0 }, riverMode:{value:0},
     cityWetMask:{value:null},
     cityBounds:{value:new THREE.Vector4(cityBounds.minX,cityBounds.minZ,cityBounds.maxX-cityBounds.minX,cityBounds.maxZ-cityBounds.minZ)},
     reflectionTexel:{value:new THREE.Vector2(1/reflectionSize.width,1/reflectionSize.height)},
@@ -132,6 +147,7 @@ const shader = {
     uniform sampler2D waterRoughness;
     uniform vec2 waterOffset;
     uniform float waterMode;
+    uniform float riverMode;
     uniform sampler2D cityWetMask;
     uniform vec4 cityBounds;
     uniform vec2 reflectionTexel;
@@ -182,7 +198,9 @@ const shader = {
         reflectionColor += texture2D(tDiffuse, proj - vec2(blur.x, 0.0)).rgb * 0.135;
         reflectionColor += texture2D(tDiffuse, proj + vec2(0.0, blur.y)).rgb * 0.135;
         reflectionColor += texture2D(tDiffuse, proj - vec2(0.0, blur.y)).rgb * 0.135;
-        alpha = (0.10 + 0.90 * waterFresnel) * vStrength;
+        vec2 rawUv=vUv.xy/max(vUv.w,0.0001);
+        float border=smoothstep(0.0,0.055,min(min(rawUv.x,rawUv.y),min(1.0-rawUv.x,1.0-rawUv.y)));
+        alpha = (0.10 + 0.90 * waterFresnel) * vStrength * mix(1.0,border,riverMode);
       } else {
         vec3 reflected=texture2DProj(tDiffuse,vUv).rgb;
         alpha=(0.32+0.46*fresnel)*vStrength;
@@ -199,7 +217,8 @@ const shader = {
 export function createPlanarReflection(textures?: ProceduralTextures) {
   const geometry = reflectionGeometry();
   const puddleGeometry = stuntReflectionGeometry();
-  let stuntActive:boolean|'city' = false;
+  let riverGeometry:THREE.BufferGeometry|undefined;
+  let stuntActive:boolean|'city'|'valley' = false;
   let citySurface:ReturnType<typeof createCityReflectionSurface>|undefined;
   const reflector = new Reflector(geometry, {
     color: '#c4d6db', textureWidth: reflectionSize.width, textureHeight: reflectionSize.height,
@@ -232,7 +251,7 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
     if (!enabled || !supported || !near) return;
     const now = Date.now();
     // At most 30 reflection renders per second, only while a reflective patch is nearby.
-    const interval=stuntActive==='city'?[46,64,82][quality]:32;
+    const interval=stuntActive==='city'||stuntActive==='valley'?[46,64,82][quality]:32;
     if (now - lastRender < interval) return;
     const currentTarget = renderer.getRenderTarget();
     const currentXr = renderer.xr.enabled;
@@ -266,10 +285,13 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
   function updateVisibility() { reflector.visible = enabled && supported && near; }
   return {
     mesh: reflector,
-    update(position: THREE.Vector3, stunt: boolean|'city' = false, dt = 1/60) {
+    update(position: THREE.Vector3, stunt: boolean|'city'|'valley' = false, dt = 1/60) {
       if(stunt!==stuntActive){
         stuntActive=stunt;
-        if(stunt==='city'){
+        material.uniforms.riverMode.value=stunt==='valley'?1:0;
+        if(stunt==='valley'){
+          riverGeometry??=valleyReflectionGeometry();reflector.geometry=riverGeometry;reflector.position.y=valleyWaterLevel;material.uniforms.waterMode.value=waterMaps?1:0;
+        }else if(stunt==='city'){
           citySurface??=createCityReflectionSurface();reflector.geometry=citySurface.geometry;
           reflector.position.y=cityReflectionHeight;material.uniforms.cityWetMask.value=citySurface.mask;
           material.uniforms.waterMode.value=2;
@@ -292,7 +314,7 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
       target.setSize(p.reflectionWidth,p.reflectionHeight);material.uniforms.reflectionTexel.value.set(1/p.reflectionWidth,1/p.reflectionHeight);checked=false;lastRender=-Infinity;
     },
     setReduced(reduced: boolean) { enabled = !reduced; lastRender = -Infinity; updateVisibility(); },
-    dispose() { reflector.dispose(); geometry.dispose(); puddleGeometry.dispose(); citySurface?.dispose(); },
+    dispose() { reflector.dispose(); geometry.dispose(); puddleGeometry.dispose(); citySurface?.dispose(); riverGeometry?.dispose(); },
   };
 }
 

@@ -215,6 +215,7 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
     setQuality(next:PostProcessingTier){tier=next;volume.setQuality(next);},
     setReduced(reduced: boolean) { enabled = !reduced; },
     setMistScale(scale:number){volume.setMistScale(scale);},
+    setSunDirection(direction:THREE.Vector3,baseHeight=0){volume.setSunDirection(direction,baseHeight);},
     setCityMist(lightmap:THREE.Texture|null){volume.setCityMist(lightmap);},
     render(scene: THREE.Scene, camera: THREE.Camera, atlas?: THREE.Texture) {
       volume.reset();

@@ -73,13 +73,13 @@ export function createStuntVegetationPlacements(mountains:number[][],obstacles:F
   return items;
 }
 
-export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number){
+export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number,mobile=false){
   const plants=createStuntVegetationPlacements(mountains,obstacles,heightAt);
   const updates:((position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier)=>void)[]=[];
   const container=new THREE.Group();container.name='Vegetação rasteira procedural';group.add(container);
   for(const kind of plantKinds){
     const items=plants[kind];if(!items.length)continue;
-    const geometry=createPlantGeometry(kind);
+    const geometry=createPlantGeometry(kind,mobile);
     let mesh:THREE.Mesh;
     if(instanced){
       const batch=createInstancedBatch(names[kind],geometry,items,.94);

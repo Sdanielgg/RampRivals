@@ -10,6 +10,10 @@ import { addRaceTrackCollisions, raceSpawn } from './race-track';
 import { addChallengeCollisions } from './challenge-collisions';
 import { addStuntCollisions } from './stunt-collisions';
 import { addCityCollisions } from './city-collisions';
+import { addValleyCollisions } from './valley-collisions';
+import { valleyHeightAt } from './valley-course';
+import { addMoonCollisions } from './moon-collisions';
+import { moonGravity,moonHeightAt } from './moon-course';
 import { cityHeightAt } from './city-course';
 import { stuntHeightAt } from './stunt-course';
 import { challengeHeightAt } from './challenge-course';
@@ -61,8 +65,8 @@ class TerrainSolver extends GSSolver {
   }
 }
 
-export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' = false) {
-  const world = new World({ gravity: new Vec3(0, -9.81, 0), solver: new TerrainSolver() });
+export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' | 'valley' | 'moon' = false) {
+  const world = new World({ gravity: new Vec3(0, includeChallenge==='moon'?-moonGravity:-9.81, 0), solver: new TerrainSolver() });
   world.defaultContactMaterial.friction = 0.65;
   // One friction constraint per contact patch, rather than multiplying drag by
   // the number of touching hull vertices.
@@ -78,6 +82,8 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' 
   world.addBody(ground);
   if (includeChallenge === 'stunt') { addStuntCollisions(world, terrainMaterial);installHeightfieldRayBounds(world);return world; }
   if (includeChallenge === 'city') { addCityCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
+  if (includeChallenge === 'valley') { addValleyCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
+  if (includeChallenge === 'moon') { addMoonCollisions(world,terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
   // Cannon's heightfield raycasts assume square tiles. Share edge samples so
   // suspension rays hit every section of the long course without gaps.
   for (let row = 0; row < trail.rows - 1; row += trail.columns - 1) {
@@ -97,10 +103,10 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' 
   return world;
 }
 
-export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWorld?: World, includeChallenge: boolean | 'stunt' | 'city' = false) {
+export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWorld?: World, includeChallenge: boolean | 'stunt' | 'city' | 'valley' | 'moon' = false) {
   const spec = sharedVehiclePhysics;
-  const stuntMode=includeChallenge==='stunt'||includeChallenge==='city';
-  const jumpHeightAt=includeChallenge==='city'?cityHeightAt:stuntHeightAt;
+  const stuntMode=includeChallenge==='stunt'||includeChallenge==='city'||includeChallenge==='valley'||includeChallenge==='moon';
+  const jumpHeightAt=includeChallenge==='moon'?moonHeightAt:includeChallenge==='valley'?valleyHeightAt:includeChallenge==='city'?cityHeightAt:stuntHeightAt;
   const suspension = stuntMode ? sharedStuntSuspension : {
     rest: spec.suspensionRest, travel: spec.suspensionTravel, stiffness: spec.suspensionStiffness, compression: 4.4, rebound: 2.3,
   };
@@ -451,6 +457,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
   }
   return {
     world, chassis, vehicle, step, reset, getWheelTransforms, applyControls, getTelemetry,
+    getSteeringHeading: () => stuntMode ? stuntHeading : null,
     beginGhost(){setGhostRemaining(ghostDuration);},
     respawn(spawn?:{x:number;y:number;z:number;yaw:number}){reset(spawn);setGhostRemaining(ghostDuration);},
     ghostRemaining:()=>ghostRemaining,

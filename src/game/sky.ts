@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { sunOffset } from './visual-theme';
-import { hdrSkySettings, skyPalette, skySun, skyProfiles, type SkyProfileId } from './hdr-sky';
+import { hdrSkySettings, skyPalette, skySun, skyProfiles, skySunDirection, type SkyProfileId } from './hdr-sky';
 import type { AtmosphereNoise } from './atmosphere-noise';
+import { createMoonSkyMaps,moonEarthDirection,moonEarthRadius } from './moon-sky';
 
 export { skySun } from './hdr-sky';
 
@@ -18,6 +19,7 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
       haloRadius: { value: skySun.haloRadius },
       noiseMap: { value: atmosphere.map }, wind: { value: atmosphere.wind }, cloudAmount: { value: 1 },
       hdrImage: { value: hdri }, hdrEnabled: { value: hdri ? 1 : 0 }, hdrIntensity: { value: hdrSkySettings.intensity },
+      moonMode:{value:0},moonStars:{value:null},moonEarth:{value:null},earthDirection:{value:moonEarthDirection},earthRadius:{value:moonEarthRadius},
     },
     vertexShader: `
       varying vec3 vDirection;
@@ -41,11 +43,38 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
       uniform sampler2D hdrImage;
       uniform float hdrEnabled;
       uniform float hdrIntensity;
+      uniform float moonMode;
+      uniform sampler2D moonStars;
+      uniform sampler2D moonEarth;
+      uniform vec3 earthDirection;
+      uniform float earthRadius;
       uniform vec2 wind;
       uniform float cloudAmount;
       varying vec3 vDirection;
       void main() {
         vec3 direction = normalize(vDirection);
+        if(moonMode>0.5){
+          vec2 uv=vec2(atan(direction.z,direction.x)/6.2831853+0.5,asin(clamp(direction.y,-1.0,1.0))/3.14159265+0.5);
+          vec3 space=vec3(0.001,0.0014,0.003)+texture2D(moonStars,uv).rgb*.92;
+          vec3 right=normalize(cross(earthDirection,vec3(0.0,1.0,0.0))),north=normalize(cross(right,earthDirection));
+          vec2 q=vec2(dot(direction,right),dot(direction,north))/earthRadius;
+          float r=length(q);
+          if(dot(direction,earthDirection)>0.0&&r<1.035){
+            float face=sqrt(max(0.0,1.0-dot(q,q)));vec3 n=normalize(vec3(q,face));
+            vec3 worldN=normalize(right*n.x+north*n.y-earthDirection*n.z);
+            vec2 globeUv=vec2(atan(n.x,n.z)/6.2831853+.43,asin(clamp(n.y,-1.0,1.0))/3.14159265+.5);
+            float lit=max(0.0,dot(worldN,sunDirection));
+            vec3 planet=texture2D(moonEarth,globeUv).rgb*(.12+lit*1.12);
+            planet+=vec3(.11,.29,.58)*pow(1.0-face,3.8)*(.3+.7*lit);
+            space+=vec3(.035,.12,.27)*exp(-max(0.0,r-1.0)*105.0)*smoothstep(.88,1.0,r);
+            space=mix(space,planet,1.0-smoothstep(.988,1.01,r));
+          }
+          float solar=1.0-smoothstep(diskRadius*.90,diskRadius*1.10,length(direction-sunDirection));
+          space=mix(space,sunlight,solar);
+          gl_FragColor=vec4(space,1.0);
+          #include <colorspace_fragment>
+          return;
+        }
         vec3 sky = mix(horizon, zenith, smoothstep(0.0, gradientHeight, direction.y));
         // Chord distance is stable at tiny angles and avoids acos at the sun centre.
         float angle = length(direction - sunDirection);
@@ -89,11 +118,17 @@ export function createSky(atmosphere: AtmosphereNoise, hdri: THREE.Texture | nul
   sky.frustumCulled = false;
   sky.renderOrder = -1000;
   sky.userData.isSky = true;
+  material.addEventListener('dispose',()=>sky.userData.moonMaps?.dispose());
   return sky;
 }
 /** Change atmospheric shader and actual prefiltered HDRI together. */
 export function applySkyProfile(sky:ReturnType<typeof createSky>, profile:SkyProfileId, image:THREE.Texture|null, reduced:boolean) {
   const p=skyProfiles[profile], uniforms=sky.material.uniforms;
+  uniforms.sunDirection.value.copy(skySunDirection(profile));
+  uniforms.moonMode.value=profile==='moon'?1:0;
+  if(profile==='moon'){
+    const maps=sky.userData.moonMaps??=createMoonSkyMaps();uniforms.moonStars.value=maps.starMap;uniforms.moonEarth.value=maps.earthMap;
+  }
   uniforms.horizon.value.set(p.horizon);uniforms.zenith.value.set(p.zenith);uniforms.sunlight.value.set(p.sunlight);
   uniforms.gradientHeight.value=p.gradientHeight;uniforms.haloStrength.value=p.haloStrength;
   uniforms.cloudAmount.value=reduced?0:p.cloudAmount;

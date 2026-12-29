@@ -4,6 +4,8 @@ import { MenuUI as ui } from '@/constants/game-ui';
 import { formatRaceTime } from '@/game/challenge-run';
 import type { PlayableCourseId } from '@/game/playable-courses';
 import { cityCourse,cityLength,cityGates } from '@/game/city-course';
+import { valleyCourse,valleyLength,valleyGates } from '@/game/valley-course';
+import { moonCourse,moonLength,moonGates } from '@/game/moon-course';
 import { stuntCourse, stuntLength, stuntGates } from '@/game/stunt-course';
 import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
 import { vehiclePreviews } from './menu-garage';
@@ -16,11 +18,11 @@ export default function ChallengeMenu({ visible, courseId = 'stunt', selected, b
   return <Modal visible={visible} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={onClose}>
     <SafeAreaView style={styles.backdrop}><View style={styles.panel}>
       <View style={styles.header}><View style={styles.heading}>
-        <Text style={styles.eyebrow}>{courseId === 'city' ? 'CIDADE NÉON / A SOLO' : 'ROTA DOS CUMES / A SOLO'}</Text><Text accessibilityRole="header" style={styles.title}>Escolhe o teu carro.</Text>
-        <Text style={styles.description}>{courseId === 'city' ? `${(cityLength/1000).toFixed(2)} km · ${cityCourse.laps} voltas · ${cityGates.length} checkpoints por volta` : `${(stuntLength/1000).toFixed(2)} km · ${stuntCourse.laps} voltas · ${stuntGates.length} checkpoints por volta`}</Text>
+        <Text style={styles.eyebrow}>{courseId==='moon'?'CIRCUITO LUNAR / A SOLO':courseId==='valley'?'VALE DOURADO / A SOLO':courseId === 'city' ? 'CIDADE NÉON / A SOLO' : 'ROTA DOS CUMES / A SOLO'}</Text><Text accessibilityRole="header" style={styles.title}>Escolhe o teu carro.</Text>
+        <Text style={styles.description}>{courseId==='moon'? `${(moonLength/1000).toFixed(2)} km · ${moonCourse.laps} voltas · ${moonGates.length} checkpoints por volta`:courseId==='valley'? `${(valleyLength/1000).toFixed(2)} km · ${valleyCourse.laps} voltas · ${valleyGates.length} checkpoints por volta`:courseId === 'city' ? `${(cityLength/1000).toFixed(2)} km · ${cityCourse.laps} voltas · ${cityGates.length} checkpoints por volta` : `${(stuntLength/1000).toFixed(2)} km · ${stuntCourse.laps} voltas · ${stuntGates.length} checkpoints por volta`}</Text>
       </View><Pressable accessibilityRole="button" onPress={onClose} style={styles.close}><Text style={styles.text}>Fechar</Text></Pressable></View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.description}>{courseId === 'city' ? 'Corrida pelas avenidas da cidade, com seis rampas, passadeiras, curvas e letreiros néon. Usa Q/E para rodar no ar.' : 'Seis rampas, dois montes e retas largas por volta. Acelera para os saltos e usa Q/E ou os botões de flip para rodares no ar.'}</Text>
+        <Text style={styles.description}>{courseId==='moon'?'Segue as marcas no regolito, evita os grandes rochedos e aproveita a gravidade reduzida para flips.':courseId==='valley'?'Estradas de encosta, ponte aberta sobre o rio e curvas ao pôr do sol. Mantém velocidade na rampa da ponte para alcançar a outra margem.':courseId === 'city' ? 'Corrida pelas avenidas da cidade, com seis rampas, passadeiras, curvas e letreiros néon. Usa Q/E para rodar no ar.' : 'Seis rampas, dois montes e retas largas por volta. Acelera para os saltos e usa Q/E ou os botões de flip para rodares no ar.'}</Text>
         <View style={styles.grid}>
           {vehicleList.map(spec => <Pressable key={spec.id} accessibilityRole="radio" accessibilityLabel={`Escolher ${spec.name}`} accessibilityState={{ checked: selected === spec.id }} onPress={() => onSelect(spec.id)} style={({ pressed }) => [styles.car, selected === spec.id && styles.selected, pressed && styles.pressed]}>
             <View style={styles.row}><View style={[styles.swatch, { backgroundColor: spec.color }]} /><Text style={styles.category}>{spec.category}</Text><Text style={styles.indicator}>{selected === spec.id ? '●' : '○'}</Text></View>

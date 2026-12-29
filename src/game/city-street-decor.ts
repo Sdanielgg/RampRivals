@@ -123,7 +123,7 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
     const mat=mesh.material as THREE.MeshStandardMaterial;
     mat.side=THREE.DoubleSide;
     if(b.kind)textureMesh(mesh,textures,b.kind,b.shape==='leaf'?.3:.24);
-    if(b.emission){mat.emissive.set(b.emission);mat.emissiveIntensity=b.intensity??1;}
+    if(b.emission){mat.emissive.set(b.emission);mat.emissiveIntensity=b.intensity??1;mesh.userData.cityLuminous=true;}
     mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.citySector=true;mesh.userData.cityFurniture=true;mesh.userData.cityScenery=true;root.add(mesh);
   }
   return updateTrees;

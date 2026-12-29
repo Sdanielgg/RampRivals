@@ -13,8 +13,9 @@ import { addStuntLandscape, stuntGroundGrid, stuntMeadowHeight } from './stunt-l
 import { stuntDirtAt } from './stunt-surfaces';
 import { addStuntWater } from './stunt-water';
 import type { AdaptiveLodTier } from './adaptive-lod';
+import { sectorizeScenery,stuntMobileSectorSize } from './spatial-culling';
 
-export function createStuntScene(textures: ProceduralTextures, instanced: boolean) {
+export function createStuntScene(textures: ProceduralTextures, instanced: boolean,mobile=false) {
   const group = new THREE.Group(); group.name = stuntCourse.name; group.visible = false;
   const terrain = new THREE.Group(); terrain.name = 'Montes e rampas físicas'; group.add(terrain);
   // Dedicated ground tiles for the new world area. Tiny vertical separation keeps the
@@ -132,7 +133,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
 
   // The new map has its own silhouette and forestry; no scenery lies over the driving corridor.
   const mountains=addStuntMountains(group,textures,instanced);
-  const updatePlants=addStuntLandscape(group,textures,instanced,mountains.mountains);
+  const updatePlants=addStuntLandscape(group,textures,instanced,mountains.mountains,mobile);
   const updateLandscape=(position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{mountains.update(position,reduced,quality);updatePlants(position,reduced,quality);};
   // A branded gantry on flat ground; checkpoint side lights leave the jumps unobstructed.
   const finish=stuntPointAt(18);
@@ -150,8 +151,15 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
     batchModel(g);return material;
   });
   const halos=[-1,1].map(()=>{const halo=glowSprite(textures,RallyLook.amber,1.6,1.6,.55);setGlowActive(halo,false,textures);group.add(halo);return halo;});
+  // Geometry and world transforms stay static. Only the instance buffers and
+  // the checkpoint halos change; their own transforms remain dynamic.
+  const sectors=mobile?sectorizeScenery(group,stuntMobileSectorSize):null;
+  if(mobile){
+    group.updateMatrixWorld(true);
+    group.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Group){o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;}});
+  }
   let previous=-1;
-  return {group,updateLandscape,update(passed:number){
+  return {group,updateLandscape,refresh:sectors?.refresh,update(passed:number){
     if(previous===passed)return;previous=passed;
     const current=passed%stuntGates.length,finished=passed>=stuntCourse.laps*stuntGates.length;
     gateMaterials.forEach((material,index)=>{material.color.set(!finished&&index===current?RallyLook.amber:'#647071');material.emissive.set(!finished&&index===current?RallyLook.amber:'#000');material.emissiveIntensity=!finished&&index===current?1.7:0;});

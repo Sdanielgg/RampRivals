@@ -7,6 +7,7 @@ export const plantKinds:PlantKind[]=['grass','dryGrass','tallGrass','fern','shru
 type Point=[number,number,number];
 
 class PlantBuilder {
+  constructor(readonly mobile=false){}
   positions:number[]=[];
   colors:number[]=[];
   indices:number[]=[];
@@ -20,14 +21,15 @@ class PlantBuilder {
   blade(x:number,z:number,angle:number,h:number,bend:number,width:number,base:string,tip:string){
     const first=this.positions.length/3, a=new THREE.Color(base),b=new THREE.Color(tip);
     const dirX=Math.cos(angle),dirZ=Math.sin(angle),sideX=-dirZ,sideZ=dirX;
-    for(let i=0;i<4;i++){
-      const t=i/3,y=h*(t-.12*t*t*t),offset=bend*t*t;
+    const segments=this.mobile?2:3;
+    for(let i=0;i<=segments;i++){
+      const t=i/segments,y=h*(t-.12*t*t*t),offset=bend*t*t;
       const w=width*(1-t)*(.7+.6*Math.sin(Math.PI*t));
       const color=a.clone().lerp(b,t);
       for(const side of [-1,0,1]){
         this.vertex([x+dirX*(offset+(side===0?.025*(1-t):0))+sideX*w*side,y,z+dirZ*(offset+(side===0?.025*(1-t):0))+sideZ*w*side],color);
       }
-      if(i<3)for(let j=0;j<2;j++){
+      if(i<segments)for(let j=0;j<2;j++){
         const p=first+i*3+j,q=p+3;this.indices.push(p,q,p+1,p+1,q,q+1);
       }
     }
@@ -49,7 +51,7 @@ class PlantBuilder {
 }
 
 function crown(builder:PlantBuilder,center:Point,scale:Point,color:string,seed:number){
-  const g=displaceBrush(new THREE.SphereGeometry(1,12,8),.30,seed);
+  const g=displaceBrush(new THREE.SphereGeometry(1,builder.mobile?6:12,builder.mobile?4:8),.30,seed);
   g.scale(...scale);g.translate(...center);builder.append(g,new THREE.Color(color));
 }
 function stem(builder:PlantBuilder,x:number,z:number,h:number,bend:number,angle:number,color:string){
@@ -68,8 +70,8 @@ function blossom(builder:PlantBuilder,x:number,y:number,z:number,r:number,petal:
 }
 
 /** Deterministic, real 3D plant geometry. No external images or opaque green cards. */
-export function createPlantGeometry(kind:PlantKind){
-  const random=seededRandom(8271+plantKinds.indexOf(kind)*103),p=new PlantBuilder();
+export function createPlantGeometry(kind:PlantKind,mobile=false){
+  const random=seededRandom(8271+plantKinds.indexOf(kind)*103),p=new PlantBuilder(mobile);
   if(kind==='grass'||kind==='dryGrass'||kind==='tallGrass'){
     const tall=kind==='tallGrass',dry=kind==='dryGrass';
     const count=tall?12:18;

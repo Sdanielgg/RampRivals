@@ -154,6 +154,15 @@ export function sectorizeScenery(root:THREE.Object3D,size:(mesh:THREE.Mesh)=>num
   return {batches,sectors,refresh:()=>updates.forEach(update=>update())};
 }
 
+// Larger mobile sectors trade a small amount of extra offscreen geometry for
+// fewer draw calls; all distant mountain silhouettes and planted positions stay.
+export function stuntMobileSectorSize(mesh:THREE.Mesh){
+  if(mesh.name.startsWith('Bosques do horizonte')||mesh.name==='Rochedos distantes')return 384;
+  if(mesh.name==='Relevo exterior')return 480;
+  if(mesh.name==='Terreno base dos Cumes')return 320;
+  return stuntSectorSize(mesh)===undefined?undefined:192;
+}
+
 // Deliberately exclude vehicles, collectibles, checkpoint indicators, puddle
 // reflectors, sky and other dynamic game state. Only permanent scenery is split.
 export function stuntSectorSize(mesh:THREE.Mesh){

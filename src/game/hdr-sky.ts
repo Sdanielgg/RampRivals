@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { RallyLook, sunOffset } from './visual-theme';
+import { valleySunOffset } from './valley-course';
+import { moonSunOffset } from './moon-course';
 
 export const hdrSkySettings = { width: 512, height: 256, intensity: .34, sunRadiance: 16 } as const;
 export const skySun = { angularRadius: .021, haloRadius: .15 } as const;
@@ -9,6 +11,8 @@ export const skyPalette = { horizon: RallyLook.sky, zenith: '#84b7cf', sunlight:
 export const skyProfiles = {
   serra: { ...skyPalette, gradientHeight: .8, haloStrength: .36, cloudAmount: 1, diskRadius:skySun.angularRadius,haloRadius:skySun.haloRadius,radiance:hdrSkySettings.sunRadiance },
   stunt: { horizon: '#82c6ee', zenith: '#287cc7', sunlight: '#fffae7', ground: '#52624b', gradientHeight: .52, haloStrength: .19, cloudAmount: .31, diskRadius:skySun.angularRadius,haloRadius:skySun.haloRadius,radiance:hdrSkySettings.sunRadiance },
+  moon: { horizon:'#020307',zenith:'#010105',sunlight:'#fff8eb',ground:'#77777b',gradientHeight:.5,haloStrength:0,cloudAmount:0,diskRadius:.012,haloRadius:.018,radiance:24 },
+  valley: { horizon:'#f8aa72',zenith:'#526293',sunlight:'#ffe5a0',ground:'#705d51',gradientHeight:.72,haloStrength:.52,cloudAmount:.65,diskRadius:.035,haloRadius:.24,radiance:20 },
   city: { horizon:'#24354e',zenith:'#080d20',sunlight:'#aebfdf',ground:'#30303d',gradientHeight:.60,haloStrength:.024,cloudAmount:.035,diskRadius:.009,haloRadius:.035,radiance:1.2 },
 } as const;
 export type SkyProfileId = keyof typeof skyProfiles;
@@ -16,7 +20,8 @@ const profileColors = Object.fromEntries(Object.entries(skyProfiles).map(([id,p]
   horizon:new THREE.Color(p.horizon),zenith:new THREE.Color(p.zenith),sunlight:new THREE.Color(p.sunlight),ground:new THREE.Color(p.ground),
   solarRadiance:new THREE.Color(p.sunlight).multiplyScalar(p.radiance),
 }])) as Record<SkyProfileId,{horizon:THREE.Color;zenith:THREE.Color;sunlight:THREE.Color;ground:THREE.Color;solarRadiance:THREE.Color}>;
-const sun = new THREE.Vector3(...sunOffset).normalize();
+const sun = new THREE.Vector3(...sunOffset).normalize(),valleySun=new THREE.Vector3(...valleySunOffset).normalize(),moonSun=new THREE.Vector3(...moonSunOffset).normalize();
+export const skySunDirection=(profile:SkyProfileId)=>profile==='moon'?moonSun:profile==='valley'?valleySun:sun;
 
 /** Equirectangular convention matches Three's equirectUv and PMREM generator. */
 export function hdriDirection(u: number, v: number, result = new THREE.Vector3()) {
@@ -31,7 +36,7 @@ export function sampleHdrSky(direction: THREE.Vector3, color = new THREE.Color()
   const settings=skyProfiles[profile];
   if (direction.y < 0) color.copy(horizon).lerp(ground, THREE.MathUtils.smoothstep(-direction.y, 0, .35));
   else color.copy(horizon).lerp(zenith, THREE.MathUtils.smoothstep(direction.y, 0, settings.gradientHeight));
-  const angle = direction.distanceTo(sun);
+  const angle = direction.distanceTo(skySunDirection(profile));
   const glow = (1 - THREE.MathUtils.smoothstep(angle, settings.diskRadius, settings.haloRadius)) * settings.haloStrength;
   const disk = 1 - THREE.MathUtils.smoothstep(angle, settings.diskRadius * .92, settings.diskRadius * 1.08);
   // Sun pixels store radiance well above 1.0; this is a real linear HDR image, not LDR.

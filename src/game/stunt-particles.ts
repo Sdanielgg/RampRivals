@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { stuntHeightAt } from './stunt-course';
 import { stuntSurfaceAt,stuntWaterLevel,type StuntSurface } from './stunt-surfaces';
 import { seededRandom } from './visual-theme';
+import { moonHeightAt,moonGravity } from './moon-course';
 
 export const surfaceParticleCapacity=480;
 type Vector={x:number;y:number;z:number};
@@ -16,6 +17,8 @@ type Particle={active:boolean;kind:ParticleKind;age:number;life:number;x:number;
 
 const dustColors=['#b89b70','#d0b58a','#bca17c','#d6ba92'].map(c=>new THREE.Color(c));
 const dirtColors=['#6f5434','#8c6b43','#ac8454'].map(c=>new THREE.Color(c));
+const lunarDustColors=['#b5b6b9','#d1d0cc','#999c9f','#c4c5c6'].map(c=>new THREE.Color(c));
+const lunarGrainColors=['#74757a','#939495','#a5a5a0'].map(c=>new THREE.Color(c));
 const waterColors=['#c2d4d7','#9fbac2','#e1ece8','#aebfc2'].map(c=>new THREE.Color(c));
 
 /** One bounded particle batch for every tyre. Points are world-space and obey depth and fog. */
@@ -88,7 +91,7 @@ export function createStuntParticles(seed=2812){
   const points=new THREE.Points(geometry,material);
   points.name='Partículas das rodas / terra e água';points.userData.isSurfaceParticle=true;points.frustumCulled=false;points.renderOrder=3;points.visible=false;
 
-  function spawn(kind:ParticleKind,point:Vector,fx:number,fz:number,rx:number,rz:number,speed:number,side:number){
+  function spawn(kind:ParticleKind,point:Vector,fx:number,fz:number,rx:number,rz:number,speed:number,side:number,lunar=false){
     const limit=reduced?Math.floor(surfaceParticleCapacity/2):surfaceParticleCapacity;
     const p=pool[cursor++%limit];p.active=true;p.age=0;p.kind=kind;
     const outward=(side||1)*(kind===2?1.8+speed*.10+random()*1.5: .36+random()*.85);
@@ -99,25 +102,25 @@ export function createStuntParticles(seed=2812){
     p.vx=fx*travel+rx*outward+(random()-.5)*.5;p.vz=fz*travel+rz*outward+(random()-.5)*.5;
     let palette:THREE.Color[];
     if(kind===0){
-      p.life=.92+random()*.56;p.vy=.60+random()*.75+speed*.032;p.size=.34+random()*.24;p.opacity=.33+random()*.13;palette=dustColors;
+      p.life=.92+random()*.56;p.vy=.60+random()*.75+speed*.032;p.size=.34+random()*.24;p.opacity=.33+random()*.13;palette=lunar?lunarDustColors:dustColors;
     }else if(kind===1){
-      p.life=.28+random()*.37;p.vy=.75+random()*1.8+speed*.04;p.size=.055+random()*.075;p.opacity=.78;palette=dirtColors;
+      p.life=.28+random()*.37;p.vy=.75+random()*1.8+speed*.04;p.size=.055+random()*.075;p.opacity=.78;palette=lunar?lunarGrainColors:dirtColors;
     }else{
       p.life=.37+random()*.42;p.vy=1.45+random()*1.55+speed*.10;p.size=.10+random()*.14;p.opacity=.68+random()*.23;palette=waterColors;
     }
     const color=palette[Math.floor(random()*palette.length)];p.r=color.r;p.g=color.g;p.b=color.b;
   }
 
-  function update(dt:number,wheels:readonly TireSprayContact[],velocity:Vector,right:Vector,emit=true,centreAxles=false){
+  function update(dt:number,wheels:readonly TireSprayContact[],velocity:Vector,right:Vector,emit=true,centreAxles=false,lunar=false){
     const elapsed=Math.max(0,Math.min(.075,dt));
     for(const p of pool){
       if(!p.active)continue;
       p.age+=elapsed;if(p.age>=p.life){p.active=false;continue;}
-      const drag=Math.exp(-elapsed*(p.kind===0?1.7:p.kind===1?.4:.9));
+      const drag=lunar?1:Math.exp(-elapsed*(p.kind===0?1.7:p.kind===1?.4:.9));
       p.vx*=drag;p.vz*=drag;
-      p.vy+=elapsed*(p.kind===0?.12:-9.81);
+      p.vy+=elapsed*(lunar?-moonGravity:p.kind===0?.12:-9.81);
       p.x+=p.vx*elapsed;p.y+=p.vy*elapsed;p.z+=p.vz*elapsed;
-      if(p.kind!==0&&p.age>.10&&p.y<stuntHeightAt(p.x,p.z)+.035)p.active=false;
+      if((lunar||p.kind!==0)&&p.age>.10&&p.y<(lunar?moonHeightAt(p.x,p.z):stuntHeightAt(p.x,p.z))+.035)p.active=false;
     }
 
     const speed=Math.hypot(velocity.x,velocity.z),fx=speed>.001?velocity.x/speed:0,fz=speed>.001?velocity.z/speed:0;
@@ -133,7 +136,7 @@ export function createStuntParticles(seed=2812){
       // particles follow the two visible tyres without changing physics.
       const shift=centreAxles?wheel.chassisConnectionPointLocal.x:0;
       const x=hitPoint.x-right.x*shift,z=hitPoint.z-right.z*shift;
-      const point=centreAxles?{x,y:stuntHeightAt(x,z),z}:hitPoint,surface=stuntSurfaceAt(point.x,point.z);
+      const point=centreAxles?{x,y:lunar?moonHeightAt(x,z):stuntHeightAt(x,z),z}:hitPoint,surface=lunar?'dirt':stuntSurfaceAt(point.x,point.z);
       if(surface!=='water'&&surface!=='dirt'){carry[i]=0;lastSurface[i]=surface;continue;}
       if(surface!==lastSurface[i]){
         carry[i]=0;
@@ -145,7 +148,7 @@ export function createStuntParticles(seed=2812){
       const n=Math.min(8,Math.floor(carry[i]));carry[i]-=n;
       for(let j=0;j<n;j++){
         const kind:ParticleKind=surface==='water'?2:random()<.24?1:0;
-        spawn(kind,point,fx,fz,rx,rz,speed,side);
+        spawn(kind,point,fx,fz,rx,rz,speed,side,lunar);
       }
     }
 

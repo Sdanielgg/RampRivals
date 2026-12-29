@@ -3,6 +3,35 @@ export function smoothCameraYaw(current: number, target: number, dt: number, res
   return current + difference * (1 - Math.exp(-Math.max(0, dt) * response));
 }
 
+// The chase rig follows a horizontal heading, never the chassis pitch or roll.
+// A car with constrained steering exposes that heading directly. Older tracks
+// and network snapshots instead update their heading only on upright wheel contact.
+type Rotation = { x: number; y: number; z: number; w: number };
+
+export function createChaseHeading() {
+  let heading = 0, target = 0, initialized = false;
+  return {
+    reset() { initialized = false; },
+    update(rotation: Rotation, dt: number, response: number, snap: boolean,
+      steeringHeading: number | null, grounded: boolean) {
+      if (steeringHeading !== null) {
+        target = steeringHeading;
+      } else {
+        const { x, y, z, w } = rotation;
+        const upright = 1 - 2 * (x * x + z * z);
+        // Freeze the last valid driving direction while airborne or overturned.
+        // A newly spawned car may not yet have wheel contact.
+        if (upright > .35 && (grounded || !initialized)) {
+          target = Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y));
+        }
+      }
+      heading = snap || !initialized ? target : smoothCameraYaw(heading, target, dt, response);
+      initialized = true;
+      return heading;
+    },
+  };
+}
+
 export function createOrbitCamera() {
   let yaw = 0.58;
   let pitch = 0.38;

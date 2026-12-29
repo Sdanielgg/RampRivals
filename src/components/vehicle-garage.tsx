@@ -19,7 +19,7 @@ export default function VehicleGarage({ visible, current, onClose, onTest }: Pro
           <View style={styles.heading}>
             <Text style={styles.eyebrow}>RAMP RIVALS / {vehicleList.length} VEÍCULOS</Text>
             <Text style={styles.title}>Garagem</Text>
-            <Text style={styles.subtitle}>Escolhe o veículo e onde queres conduzir.</Text>
+            <Text style={styles.subtitle}>Escolhe o aspeto e onde queres conduzir. Todos têm o mesmo desempenho.</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Fechar garagem" onPress={onClose} style={styles.close}>
             <Text style={styles.closeText}>Fechar</Text>
@@ -36,7 +36,7 @@ export default function VehicleGarage({ visible, current, onClose, onTest }: Pro
             <Text style={styles.name}>{spec.name}</Text>
             <View style={styles.stats}>
               <View style={styles.stat}><Text style={styles.statValue}>≈ {Math.round(groundClearance(spec) * 100)} cm</Text><Text style={styles.statLabel}>Altura ao solo</Text></View>
-              <View style={styles.stat}><Text style={styles.statValue}>{Math.round(spec.high.forwardLimit * 3.6)} km/h</Text><Text style={styles.statLabel}>Velocidade máxima</Text></View>
+              <View style={styles.stat}><Text style={styles.statValue}>{Math.round(spec.high.forwardLimit * 3.6)} km/h</Text><Text style={styles.statLabel}>Limite teórico</Text></View>
               <View style={styles.stat}><Text style={styles.statValue}>{Math.round(spec.suspensionTravel * 100)} cm</Text><Text style={styles.statLabel}>Curso de suspensão</Text></View>
             </View>
             <Text style={styles.benefit}>{spec.benefit}</Text>
@@ -54,7 +54,7 @@ export default function VehicleGarage({ visible, current, onClose, onTest }: Pro
             </View>
           </View>)}
         </ScrollView>
-        <Text style={styles.note}>Valores aproximados em plano. A altura varia com a suspensão; a transmissão é selecionada pelo percurso.</Text>
+        <Text style={styles.note}>Física e dimensões de colisão iguais em todos os modelos. A transmissão é selecionada pelo percurso.</Text>
       </View>
     </SafeAreaView>
   </Modal>;

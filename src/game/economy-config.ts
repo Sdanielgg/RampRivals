@@ -12,10 +12,8 @@ export const economyRules = {
   stableSeconds: 0.35, landingTimeoutSeconds: 1.5,
   walletRetryMs: 2000, walletBatchSize: 64, maxRaceHeight: 16,
 } as const;
-export const fuelRules: Record<VehicleId, { capacity: number; litresPerSecond: number }> = {
-  jeep: { capacity: 12, litresPerSecond: 0.08 }, crawler: { capacity: 18, litresPerSecond: 0.12 },
-  rally: { capacity: 10, litresPerSecond: 0.1 }, gt3: { capacity: 14, litresPerSecond: 0.18 },
-};
+export const sharedFuelRule={capacity:12,litresPerSecond:.08};
+export const fuelRules:Record<VehicleId,typeof sharedFuelRule>={rally:sharedFuelRule,crawler:sharedFuelRule};
 export type RewardKind = 'coin' | 'stunt';
 export type RewardEvent = { id: string; round_id: string; event_key: string; kind: RewardKind; amount: number };
 export type EconomySnapshot = { fuel: number; capacity: number; balance: number | null; unconfirmed: number; earned: number; pendingReward: number; rotations: number; jumpId: number; collected: string[]; walletStatus: 'loading' | 'saved' | 'pending' | 'error' };

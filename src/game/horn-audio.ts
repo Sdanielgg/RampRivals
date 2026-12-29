@@ -14,9 +14,8 @@ export type HornFrame = { active: boolean; voices: HornVoice[] };
 export function isHornTone(value: unknown): value is HornTone {
   return value === 'auto' || value === 'low' || value === 'mid' || value === 'high';
 }
-export function hornRate(vehicleId: VehicleId, tone: HornTone) {
-  const automatic = { crawler: 260, jeep: 340, rally: 440, gt3: 520 };
-  const frequency = tone === 'auto' ? automatic[vehicleId] : { low: 260, mid: 380, high: 520 }[tone];
+export function hornRate(_vehicleId: VehicleId, tone: HornTone) {
+  const frequency = tone === 'auto' ? 440 : { low: 260, mid: 380, high: 520 }[tone];
   return frequency / 360;
 }
 // Duration, not randomness, determines the tone. A short press is medium,

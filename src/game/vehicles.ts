@@ -1,7 +1,7 @@
-export type VehicleId = 'jeep' | 'crawler' | 'rally' | 'gt3';
-export type VehicleSpec = {
-  id: VehicleId; name: string; category: string; color: string;
-  benefit: string; tradeoff: string;
+export type VehicleId = 'rally' | 'crawler';
+export const defaultVehicleId:VehicleId='rally';
+
+export type VehiclePhysicsSpec = {
   mass: number; widthScale: number; heightScale: number; lengthScale: number;
   wheelRadius: number; wheelWidth: number; track: number;
   suspensionRest: number; suspensionTravel: number; suspensionStiffness: number;
@@ -11,58 +11,40 @@ export type VehicleSpec = {
   low: { engineForce: number; forwardLimit: number; reverseLimit: number };
 };
 
-export const vehicles: Record<VehicleId, VehicleSpec> = {
-  jeep: {
-    id: 'jeep', name: 'Serra 4×4', category: 'Equilibrado', color: '#526a59',
-    benefit: 'Um compromisso entre velocidade, altura ao solo e suspensão.',
-    tradeoff: 'Menos capaz nas lombas que o Crawler e mais lento que o Rally.',
-    mass: 700, widthScale: 1, heightScale: 1, lengthScale: 1,
-    wheelRadius: 0.46, wheelWidth: 0.32, track: 0.96,
-    suspensionRest: 0.34, suspensionTravel: 0.23, suspensionStiffness: 30,
-    grip: 3.8, rollInfluence: 0.08, steering: 0.46,
-    high: { engineForce: 1850, forwardLimit: 38, reverseLimit: 8 },
-    low: { engineForce: 3000, forwardLimit: 9, reverseLimit: 4 },
-  },
-  crawler: {
-    id: 'crawler', name: 'Rocha Crawler', category: 'Todo-o-terreno', color: '#79a53b',
-    benefit: 'Rodas grandes, mais altura ao solo e maior curso de suspensão para transpor obstáculos.',
-    tradeoff: 'Mais pesado e lento; a carroçaria alta exige cuidado nas inclinações laterais.',
-    mass: 1000, widthScale: 1.15, heightScale: 1.08, lengthScale: 1.1,
-    wheelRadius: 0.66, wheelWidth: 0.44, track: 1.14,
-    suspensionRest: 0.48, suspensionTravel: 0.36, suspensionStiffness: 28,
-    grip: 4.4, rollInfluence: 0.13, steering: 0.42,
-    high: { engineForce: 2200, forwardLimit: 26, reverseLimit: 6 },
-    low: { engineForce: 3600, forwardLimit: 6, reverseLimit: 3 },
-  },
-  rally: {
-    id: 'rally', name: 'Vale Rally', category: 'Velocidade', color: '#c6242d',
-    benefit: 'Leve, rápido e baixo, com suspensão firme e boa estabilidade em terreno plano.',
-    tradeoff: 'Menos altura ao solo: pode raspar o fundo e perder contacto nas lombas mais difíceis.',
-    mass: 600, widthScale: 1.08, heightScale: 0.68, lengthScale: 1.06,
-    wheelRadius: 0.34, wheelWidth: 0.28, track: 1.02,
-    suspensionRest: 0.16, suspensionTravel: 0.12, suspensionStiffness: 42,
-    grip: 4.2, rollInfluence: 0.05, steering: 0.43,
-    high: { engineForce: 2100, forwardLimit: 55, reverseLimit: 10 },
-    low: { engineForce: 2800, forwardLimit: 12, reverseLimit: 5 },
-  },
-  gt3: {
-    id: 'gt3', name: 'Serra GT3', category: 'Circuito', color: '#278fac',
-    benefit: 'O mais rápido em asfalto: pneus largos, suspensão firme e apoio aerodinâmico nas curvas.',
-    tradeoff: 'Muito baixo e com pouco curso de suspensão; raspa facilmente no terreno difícil.',
-    mass: 800, widthScale: 1.04, heightScale: 0.72, lengthScale: 1.25,
-    wheelRadius: 0.32, wheelWidth: 0.34, track: 0.90,
-    suspensionRest: 0.10, suspensionTravel: 0.08, suspensionStiffness: 60,
-    grip: 5.8, rollInfluence: 0.025, steering: 0.48,
-    bellyDepth: 0.32, bumperDepth: 0.28, brakeForce: 30, downforceCoefficient: 1.8,
-    high: { engineForce: 2800, forwardLimit: 75, reverseLimit: 9 },
-    low: { engineForce: 3400, forwardLimit: 14, reverseLimit: 5 },
-  },
+// One chassis for every skin. This is the balanced setup already validated on
+// the jumps and both circuits. New models cannot introduce gameplay stats.
+export const sharedVehiclePhysics:VehiclePhysicsSpec={
+  mass:700,widthScale:1,heightScale:1,lengthScale:1,
+  wheelRadius:.46,wheelWidth:.32,track:.96,
+  suspensionRest:.34,suspensionTravel:.23,suspensionStiffness:30,
+  grip:3.8,rollInfluence:.08,steering:.46,
+  bellyDepth:.18,bumperDepth:.04,brakeForce:25,
+  high:{engineForce:1850,forwardLimit:38,reverseLimit:8},
+  low:{engineForce:3000,forwardLimit:9,reverseLimit:4},
 };
+export const sharedStuntSuspension={rest:.44,travel:.32,stiffness:26,compression:5.8,rebound:6.0};
 
-export const vehicleList = Object.values(vehicles);
+type VehicleAppearance={
+  id:VehicleId;name:string;category:string;color:string;benefit:string;tradeoff:string;visualHeightScale:number;
+};
+export type VehicleSpec=VehicleAppearance&VehiclePhysicsSpec;
 
-// Approximate static clearance beneath the lowest chassis box, allowing for
-// suspension compression under gravity. Actual clearance varies with the terrain.
-export function groundClearance(spec: VehicleSpec) {
-  return spec.wheelRadius + spec.suspensionRest - 9.81 / (4 * spec.suspensionStiffness) - (spec.bellyDepth ?? 0.18) * spec.heightScale;
+const appearances:Record<VehicleId,VehicleAppearance>={
+  rally:{id:'rally',name:'Vale Rally',category:'Rally',color:'#c6242d',
+    benefit:'Carroçaria de rally com spoiler, linhas de competição e jantes desportivas.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:.68},
+  crawler:{id:'crawler',name:'Rocha Crawler',category:'Off-road',color:'#79a53b',
+    benefit:'Carroçaria aberta, gaiola tubular e estilo todo-o-terreno.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1.02},
+};
+export const vehicles:Record<VehicleId,VehicleSpec>={
+  rally:{...sharedVehiclePhysics,...appearances.rally},
+  crawler:{...sharedVehiclePhysics,...appearances.crawler},
+};
+export const vehicleList=Object.values(vehicles);
+export function vehicleName(id:string){
+  return vehicles[id as VehicleId]?.name??({jeep:'Serra 4×4 (arquivado)',gt3:'Serra GT3 (arquivado)'} as Record<string,string>)[id]??id;
+}
+export function groundClearance(spec:VehiclePhysicsSpec=sharedVehiclePhysics){
+  return spec.wheelRadius+spec.suspensionRest-9.81/(4*spec.suspensionStiffness)-(spec.bellyDepth??.18)*spec.heightScale;
 }

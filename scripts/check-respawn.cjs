@@ -11,7 +11,7 @@ for(let i=0;i<Math.round(rolloverDelay/dt)-1;i++)assert(!detector.sample(dt,-1,t
 assert(detector.sample(dt,-1,true,0));detector.reset();
 for(let i=0;i<120;i++)assert(!detector.sample(dt,.8,true,0),'Banked wheels are safe');
 assert.equal(ghostOpacity(3),.25);assert.equal(ghostOpacity(1.5),.625);assert.equal(ghostOpacity(0),1);
-const world=createPhysicsWorld(),car=createPhysics('jeep',world),peer=createPhysics('jeep',world);
+const world=createPhysicsWorld(),car=createPhysics('rally',world),peer=createPhysics('rally',world);
 const spawn={x:0,y:1.6,z:0,yaw:0};car.respawn(spawn);peer.reset(spawn);
 function contact(){return world.contacts.some(c=>(c.bi===car.chassis&&c.bj===peer.chassis)||(c.bj===car.chassis&&c.bi===peer.chassis));}
 for(let i=0;i<179;i++){
@@ -25,7 +25,7 @@ world.step(dt);assert.equal(car.ghostRemaining(),0);assert.equal(car.chassis.col
 peer.chassis.position.copy(car.chassis.position);peer.chassis.quaternion.copy(car.chassis.quaternion);peer.chassis.aabbNeedsUpdate=true;
 world.step(dt);assert(contact(),'Vehicle contact resumes as soon as the three-second window ends');
 car.dispose();peer.dispose();
-for(const id of ['jeep','crawler','rally','gt3']){
+for(const id of ['rally','crawler']){
  const c=createPhysics(id);c.reset({x:0,z:0,y:30,yaw:0});c.chassis.quaternion.setFromEuler(Math.PI,0,0);
  for(let i=0;i<50;i++){c.step(dt,emptyControls());assert(!c.isWrecked(),'An airborne flip cannot trigger auto respawn');}
  c.reset(spawn);c.chassis.quaternion.setFromEuler(Math.PI,0,0);
@@ -38,14 +38,14 @@ const gate=circuitCheckpoints[0],lap=createCircuitLap({x:gate.x-gate.dx*3,y:1,z:
 assert(lap.recover(1,-2));assert.equal(lap.status().penaltyMs,0);assert(lap.recover(1.5,-2,true),'A genuine wreck bypasses only the manual cooldown');assert.equal(lap.status().penaltyMs,0);
 const own=createPhysics(),other=createPhysics(),prediction=createPrediction();
 own.reset(spawn);other.respawn({x:2,z:0,y:1.6,yaw:0});
-function player(c,id,revision=0){return {id,name:id,vehicleId:'jeep',gearing:'high',revision,body:{position:{...c.chassis.position},quaternion:{...c.chassis.quaternion}},wheels:[],speed:0,reverse:false,horn:false,hornTone:'auto',physics:c.getState(),acknowledgedSeq:-1,controlsEnabled:true};}
+function player(c,id,revision=0){return {id,name:id,vehicleId:'rally',gearing:'high',revision,body:{position:{...c.chassis.position},quaternion:{...c.chassis.quaternion}},wheels:[],speed:0,reverse:false,horn:false,hornTone:'auto',physics:c.getState(),acknowledgedSeq:-1,controlsEnabled:true};}
 prediction.reconcile({version:NETWORK_VERSION,tick:1,players:[player(own,'self'),player(other,'peer')]},'self');
 const proxy=prediction.pose().car.world.bodies.find(b=>b.collisionFilterGroup===vehicleCollisionGroup&&b!==prediction.pose().car.chassis);
 assert(proxy);assert.equal(proxy.collisionFilterMask,vehicleCollisionMask(true));
 own.respawn(spawn);other.reset({x:2,z:0,y:1.6,yaw:0});prediction.reconcile({version:NETWORK_VERSION,tick:2,players:[player(own,'self',1),player(other,'peer',1)]},'self');
 assert.equal(prediction.pose().car.ghostRemaining(),3);assert.equal(prediction.pose().car.chassis.collisionFilterMask,vehicleCollisionMask(true));assert.equal(proxy.collisionFilterMask,-1);
 prediction.dispose();own.dispose();other.dispose();
-console.log('PASS rollover detection on all four vehicles, airborne flips safe, 180 physics ticks of ghost mode, terrain and peer contact, checkpoint clock and predicted collision masks.');
+console.log('PASS rollover detection on both vehicles, airborne flips safe, 180 physics ticks of ghost mode, terrain and peer contact, checkpoint clock and predicted collision masks.');
 
 // Live two-client Colyseus integration with a test-only identity service.
 // Manipulate an upside-down pose only inside this isolated test room.
@@ -62,7 +62,7 @@ async function waitFor(test,label,timeout=10000){const t=Date.now();while(!test(
  const clients=[];let latest,peerLatest;
  try{
   await game.listen(0,'127.0.0.1');const client=new Client('http://127.0.0.1:'+http.address().port);
-  const a=await client.create(ROOM_NAME,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Ana'),vehicleId:'jeep'});clients.push(a);
+  const a=await client.create(ROOM_NAME,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Ana'),vehicleId:'rally'});clients.push(a);
   a.onMessage('snapshot',s=>latest=s);a.onMessage('competition',()=>{});a.onError(()=>{});
   const b=await client.joinById(a.roomId,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Bruno'),vehicleId:'crawler'});clients.push(b);
   b.onMessage('snapshot',s=>peerLatest=s);b.onMessage('competition',()=>{});b.onError(()=>{});

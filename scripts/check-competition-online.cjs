@@ -17,7 +17,7 @@ async function run() {
   try {
     await game.listen(0, '127.0.0.1');
     const client = new Client(`http://127.0.0.1:${http.address().port}`);
-    room = await client.create(ROOM_NAME, { version: NETWORK_VERSION, accessToken: fixture.tokenFor('Ana'), userId: 'forged', vehicleId: 'gt3' });
+    room = await client.create(ROOM_NAME, { version: NETWORK_VERSION, accessToken: fixture.tokenFor('Ana'), userId: 'forged', vehicleId: 'crawler' });
     let status; let snapshot;
     room.onMessage('competition', value => { status = value; }); room.onMessage('snapshot', value => { snapshot = value; });
     room.onMessage('pong', () => {});
@@ -48,7 +48,7 @@ async function run() {
     room.send('competition', 'retry'); await waitFor(() => status?.phase === 'saved', 'retry saves result');
     assert.equal(fixture.results.size, 1);
     const result = [...fixture.results.values()][0];
-    assert.equal(result.user_id, fixture.users.get('Ana').id); assert(result.elapsed_ms > 30000); assert.equal(result.vehicle_id, 'gt3');
+    assert.equal(result.user_id, fixture.users.get('Ana').id); assert(result.elapsed_ms > 30000); assert.equal(result.vehicle_id, 'crawler');
     const id = result.id;
     await pause(450); room.send('competition', 'retry'); await pause(450); assert.equal(fixture.results.size, 1); assert(fixture.results.has(id));
     // A different user's valid token must never transfer an existing connection.
@@ -56,7 +56,7 @@ async function run() {
     room.send('auth', fixture.tokenFor('Bob'));
     assert.equal(await left, 4003);
     room = null;
-    const expires = await client.create(ROOM_NAME, { version: NETWORK_VERSION, accessToken: fixture.tokenFor('Ana', 2), vehicleId: 'jeep' });
+    const expires = await client.create(ROOM_NAME, { version: NETWORK_VERSION, accessToken: fixture.tokenFor('Ana', 2), vehicleId: 'rally' });
     expires.onMessage('snapshot', () => {}); expires.onMessage('competition', () => {});
     const expired = new Promise(resolve => expires.onLeave(resolve));
     assert.equal(await expired, 4003, 'Expired sessions are disconnected by the server');

@@ -158,8 +158,8 @@ orbit.begin(3, 0, 0); orbit.end(3); orbit.move(3, 100, 100);
 assert.deepEqual(orbit.offset(13), cancelledView, 'Releasing the finger stops the drag');
 console.log('Camera checks passed: orbit drag, independent fingers, distance, pitch limits, cancel/release.');
 
-const { vehicles, vehicleList, groundClearance } = loadGameModule('vehicles');
-const { createJeep } = loadGameModule('jeep');
+const { vehicleList, groundClearance } = loadGameModule('vehicles');
+const { createVehicleModel } = loadGameModule('vehicle-model');
 const THREE = require('three');
 const measuredVehicles = {};
 for (const spec of vehicleList) {
@@ -181,7 +181,7 @@ for (const spec of vehicleList) {
     testCar.step(1 / 60, { ...emptyControls(), throttle: true }, 'low');
     assert(Number.isFinite(testCar.chassis.position.y), `${spec.name}: terrain simulation remains finite`);
   }
-  const model = createJeep(spec);
+  const model = createVehicleModel(spec);
   assert.equal(model.wheels.length, testCar.vehicle.wheelInfos.length, `${spec.name}: model and physics have the same wheel count`);
   model.wheels.forEach(wheel => {
     const size = new THREE.Box3().setFromObject(wheel).getSize(new THREE.Vector3());
@@ -189,14 +189,9 @@ for (const spec of vehicleList) {
   });
   measuredVehicles[spec.id] = { clearance, topSpeed };
 }
-assert(measuredVehicles.crawler.clearance > measuredVehicles.jeep.clearance + 0.2, 'Crawler has meaningfully more ground clearance');
-assert(measuredVehicles.jeep.clearance > measuredVehicles.rally.clearance + 0.2, 'Rally sacrifices ground clearance');
-assert(vehicles.rally.high.forwardLimit > vehicles.jeep.high.forwardLimit + 7, 'Rally is meaningfully faster');
-assert(vehicles.jeep.high.forwardLimit > vehicles.crawler.high.forwardLimit + 7, 'Crawler sacrifices top speed');
-assert(vehicles.gt3.high.forwardLimit > vehicles.rally.high.forwardLimit + 10, 'GT3 has a distinct circuit top speed');
-assert(measuredVehicles.gt3.clearance < measuredVehicles.rally.clearance - 0.1, 'GT3 trades ground clearance for its circuit setup');
+assert.deepEqual(measuredVehicles.rally,measuredVehicles.crawler,'Same clearance and acceleration across both skins');
 console.log('Vehicle comparison:', measuredVehicles);
-console.log('Vehicle checks passed: distinct clearance/speed, brakes, Low/High, trail spawns, visual wheel sizes.');
+console.log('Vehicle checks passed: identical clearance/speed, brakes, Low/High, trail spawns, visual wheel sizes.');
 
 for (const spec of vehicleList) {
   const straight = createPhysics(spec.id);
@@ -219,27 +214,24 @@ for (const spec of vehicleList) {
   straight.dispose();
 }
 
-let gt3Reference;
-for (const fps of [30, 60, 120, 144]) {
-  const gt3 = createPhysics('gt3'); simulate(gt3, 3);
-  const restingHeight = gt3.chassis.position.y;
-  const endTick = gt3.world.stepnumber + 300;
-  while (gt3.world.stepnumber < endTick) gt3.step(1 / fps, { ...emptyControls(), throttle: true });
-  assert(gt3.chassis.position.y < restingHeight - 0.004, 'GT3 downforce loads the suspension as speed increases');
-  if (!gt3Reference) gt3Reference = { position: gt3.chassis.position.clone(), velocity: gt3.chassis.velocity.clone() };
-  else {
-    assert(gt3.chassis.position.distanceTo(gt3Reference.position) < 0.01, `GT3 aerodynamics stay consistent at ${fps} fps`);
-    assert(gt3.chassis.velocity.distanceTo(gt3Reference.velocity) < 0.01, `GT3 acceleration stays consistent at ${fps} fps`);
-  }
-  const oldBody = gt3.chassis; gt3.dispose(); gt3.world.step(1 / 60);
-  assert.equal(oldBody.force.length(), 0, 'Removing the GT3 also removes its aerodynamic force callback');
+let reference;
+for(const id of ['rally','crawler'])for(const fps of [30,60,120,144]){
+ const car=createPhysics(id);simulate(car,3);
+ const endTick=car.world.stepnumber+300;
+ while(car.world.stepnumber<endTick)car.step(1/fps,{...emptyControls(),throttle:true});
+ if(!reference)reference={position:car.chassis.position.clone(),velocity:car.chassis.velocity.clone()};
+ else{
+  assert(car.chassis.position.distanceTo(reference.position)<.01,'Shared acceleration is consistent across skins and frame rates');
+  assert(car.chassis.velocity.distanceTo(reference.velocity)<.01);
+ }
+ const oldBody=car.chassis;car.dispose();car.world.step(1/60);
+ assert.equal(oldBody.force.length(),0,'Removing the model releases physics callbacks');
 }
-const airborneGT3 = createPhysics('gt3'); const airborneJeep = createPhysics();
-for (const airborne of [airborneGT3, airborneJeep]) {
-  airborne.reset({ x: 0, y: 10, z: 0, yaw: 0 }); airborne.chassis.velocity.set(0, 0, -30);
-  simulate(airborne, 1);
+const airborneRally=createPhysics('rally'),airborneCrawler=createPhysics('crawler');
+for(const airborne of [airborneRally,airborneCrawler]){
+ airborne.reset({x:0,y:10,z:0,yaw:0});airborne.chassis.velocity.set(0,0,-30);simulate(airborne,1);
 }
-assert(Math.abs(airborneGT3.chassis.velocity.y - airborneJeep.chassis.velocity.y) < 1e-6, 'Airborne GT3 falls under gravity without artificial downforce');
+assert(Math.abs(airborneRally.chassis.velocity.y-airborneCrawler.chassis.velocity.y)<1e-6);
 const pitchCar = createPhysics();
 pitchCar.reset({ x: 0, y: 12, z: 0, yaw: 0 });
 pitchCar.chassis.velocity.set(0, 2, -20);
@@ -254,8 +246,8 @@ pitchCar.chassis.velocity.set(0, 2, -20);
 simulate(pitchCar, 0.5, { brake: true });
 assert(pitchCar.chassis.angularVelocity.length() > 0.05, 'Brake applies backward pitch while airborne');
 pitchCar.dispose();
-airborneGT3.dispose(); airborneJeep.dispose();
-console.log('GT3 checks passed: circuit speed/clearance tradeoff, grounded downforce, frame-rate consistency, airborne behaviour, callback cleanup.');
+airborneRally.dispose(); airborneCrawler.dispose();
+console.log('Shared handling checks passed: matching acceleration, frame-rate consistency, airborne behaviour and callback cleanup.');
 
 // Check the physical contact independently of the visual terrain correction.
 // On a bank the uphill shoulder touches before the centre of a finite tyre.
@@ -427,7 +419,7 @@ class TestRenderer {
 const { createScene } = loadGameModule('scene', { three: { ...THREE, WebGLRenderer: TestRenderer } });
 const testScene = createScene({ drawingBufferWidth: 800, drawingBufferHeight: 400, endFrameEXP() {} });
 testScene.frame(1 / 60, emptyControls());
-assert(renderedScene.children.some(object => object.name === 'Serra 4×4'), 'Scene starts with the default model');
+assert(renderedScene.children.some(object => object.name === 'Vale Rally'), 'Scene starts with the default model');
 assert(renderedScene.children.some(object => object.name === 'Circuito da Serra'), 'Scene includes the circuit geometry');
 assert.equal(renderedScene.getObjectByName('Marcações agrupadas').children.length, 1, 'Grid and directional arrows are drawn as one static material batch');
 const visibleMeshes = () => { let count = 0; renderedScene.traverseVisible(object => { if (object.isMesh || object.isLineSegments) count++; }); return count; };
@@ -454,7 +446,7 @@ let levelFrame;
 for (let i = 0; i < 180; i++) levelFrame = testScene.frame(1 / 60, { ...emptyControls(), throttle: true });
 assert.equal(levelFrame.challenge.phase, 'running');
 assert.equal(levelFrame.challenge.elapsed, 0, 'The countdown is excluded from the race time');
-const levelCar = renderedScene.children.find(object => object.name === 'Serra 4×4');
+const levelCar = renderedScene.children.find(object => object.name === 'Vale Rally');
 assert(Math.abs(levelCar.position.z - 133) < .1, 'Holding throttle during the countdown cannot move the car');
 testScene.reset();
 const respawnFrame=testScene.frame(1 / 60, emptyControls());assert(respawnFrame.challenge.elapsed<.1&&respawnFrame.ghostRemaining>2.9,'Scene respawn does not add time and begins ghost mode');
@@ -473,27 +465,26 @@ for (const spec of vehicleList) {
 }
 let releasedChallengeGeometry = 0;
 renderedScene.getObjectByName('Desafio da Serra').traverse(object => { object.geometry?.addEventListener('dispose', () => releasedChallengeGeometry++); });
-testScene.setVehicle('jeep', 'garage'); testScene.startRace();
+testScene.setVehicle('rally', 'garage'); testScene.startRace();
 assert.equal(testScene.frame(1 / 60, emptyControls()).challenge.phase, 'idle', 'Changing modes exits the timed level');
 assert(!renderedScene.children.find(object => object.name === 'Desafio da Serra'), 'Leaving the level releases its graphics instead of retaining hidden meshes');
 assert(releasedChallengeGeometry > 0, 'Leaving challenge disposes its geometry');
 testScene.startRace(); testScene.frame(1 / 60, emptyControls());
-assert(renderedScene.children.some(object => object.name === 'Serra 4×4' && object.position.x > 60), 'Circuit action moves the current model to the grid');
+assert(renderedScene.children.some(object => object.name === 'Vale Rally' && object.position.x > 60), 'Circuit action moves the current model to the grid');
 let disposedModels = 0;
-for (const id of ['crawler', 'rally', 'gt3', 'jeep', 'gt3', 'crawler']) {
+for (const id of ['crawler', 'rally', 'crawler', 'rally', 'crawler']) {
   renderedScene.traverse(object => {
     if (vehicleList.some(spec => object.name === spec.name)) {
       object.traverse(part => part.geometry?.addEventListener('dispose', () => { disposedModels++; }));
     }
   });
   const previousDisposals = disposedModels;
-  testScene.setVehicle(id, id === 'rally' || id === 'gt3' ? 'race' : 'trail');
+  testScene.setVehicle(id, id === 'rally' ? 'race' : 'trail');
   testScene.frame(1 / 60, emptyControls(), 'low');
   assert(disposedModels > previousDisposals, 'Switching vehicle releases the previous model geometry');
   assert.equal(renderedScene.children.filter(object => vehicleList.some(spec => object.name === spec.name)).length, 1, 'Only the selected vehicle remains in the scene');
   assert(renderedScene.children.some(object => object.name === vehicleList.find(spec => spec.id === id).name), 'Scene displays the selected vehicle');
   if (id === 'rally') assert(renderedScene.children.some(object => object.name === 'Vale Rally' && object.position.x > 60), 'Garage vehicle changes can enter the racing circuit');
-  if (id === 'gt3') assert(renderedScene.children.some(object => object.name === 'Serra GT3' && object.position.x > 60), 'GT3 renders at the circuit after a vehicle change');
 }
 assert.equal(testScene.toggleCamera(), 1); assert.equal(testScene.toggleCamera(), 2);
 testScene.setVehicle('rally', 'garage');
@@ -509,23 +500,23 @@ function networkPlayer(id, vehicleId, x, revision = 1) {
   };
   simulation.dispose(); return value;
 }
-testScene.setNetworkSnapshot({ version: 1, tick: 10, players: [networkPlayer('own', 'jeep', 0), networkPlayer('friend', 'crawler', 8)] }, 'own');
+testScene.setNetworkSnapshot({ version: 1, tick: 10, players: [networkPlayer('own', 'rally', 0), networkPlayer('friend', 'crawler', 8)] }, 'own');
 testScene.frame(1 / 60, emptyControls());
 assert(renderedScene.children.some(object => object.name === 'Rocha Crawler' && object.position.x === 8), 'Remote vehicle renders from server snapshots');
-testScene.setNetworkSnapshot({ version: 1, tick: 11, players: [networkPlayer('own', 'gt3', -35, 2), networkPlayer('friend', 'crawler', 8)] }, 'own');
+testScene.setNetworkSnapshot({ version: 1, tick: 11, players: [networkPlayer('own', 'crawler', -35, 2), networkPlayer('friend', 'crawler', 8)] }, 'own');
 testScene.frame(1 / 60, emptyControls());
-assert(renderedScene.children.some(object => object.name === 'Serra GT3' && object.position.x === -35), 'GT3 changes and teleports do not interpolate through the map');
-testScene.setNetworkSnapshot({ version: 1, tick: 12, players: [networkPlayer('own', 'gt3', -35, 2)] }, 'own');
+assert(renderedScene.children.some(object => object.name === 'Rocha Crawler' && object.position.x === -35), 'Skin changes and teleports do not interpolate through the map');
+testScene.setNetworkSnapshot({ version: 1, tick: 12, players: [networkPlayer('own', 'crawler', -35, 2)] }, 'own');
 testScene.frame(1 / 60, emptyControls());
-assert(!renderedScene.children.some(object => object.name === 'Rocha Crawler'), 'Remote vehicle is removed after leaving');
+assert.equal(renderedScene.children.filter(object=>vehicleList.some(spec=>spec.name===object.name)).length,1,'Remote vehicle is removed after leaving');
 // Contacts on opposite sides of a crest interpolate below its peak.
-testScene.leaveNetwork('jeep');
+testScene.leaveNetwork('rally');
 const realNow = Date.now;
 let networkTime = 1000;
 Date.now = () => networkTime;
 try {
   for (const z of [-88.5, -89.5]) {
-    const player = networkPlayer('own', 'jeep', -35, 5);
+    const player = networkPlayer('own', 'rally', -35, 5);
     player.body.position = { x: -35, y: 8, z };
     player.wheels.forEach(wheel => {
       wheel.position = { x: -35, y: terrainHeightAt(-35, z) + vehicleList[0].wheelRadius + 0.008, z };
@@ -545,10 +536,10 @@ try {
 } finally {
   Date.now = realNow;
 }
-testScene.leaveNetwork('jeep'); testScene.frame(1 / 60, emptyControls());
+testScene.leaveNetwork('rally'); testScene.frame(1 / 60, emptyControls());
 assert.equal(renderedScene.children.filter(object => vehicleList.some(spec => object.name === spec.name)).length, 1, 'Leaving multiplayer restores one local vehicle');
 
-testScene.setNetworkSnapshot({version:1,tick:10000,players:[networkPlayer('own','jeep',0)],tournament:{phase:'race',members:[{id:'own',passed:4}]},economy:{collected:[]}},'own');
+testScene.setNetworkSnapshot({version:1,tick:10000,players:[networkPlayer('own','rally',0)],tournament:{phase:'race',members:[{id:'own',passed:4}]},economy:{collected:[]}},'own');
 testScene.frame(1/60,emptyControls());
 const markers=renderedScene.getObjectByName('Checkpoints do circuito');
 const economyVisual=renderedScene.getObjectByName('Economia do circuito v2');
@@ -562,7 +553,7 @@ for(const root of [markers,economyVisual])root.traverse(object=>{
  const materials=Array.isArray(object.material)?object.material:[object.material];
  for(const material of materials)if(material&&!trackedMaterials.has(material)){trackedMaterials.add(material);material.addEventListener('dispose',()=>releasedMaterials++);}
 });
-testScene.leaveNetwork('jeep');
+testScene.leaveNetwork('rally');
 assert.equal(releasedNetworkGeometry,trackedGeometry.size,'All mode-owned online geometry is released once');
 assert.equal(releasedMaterials,trackedMaterials.size,'All online marker/pickup materials are released once');
 assert(spriteGeometry.size > 0 && releasedSpriteGeometry === 0,'Shared sprite geometry remains available after releasing its mode');

@@ -18,17 +18,17 @@ async function run() {
  const rooms = []; let timer; let latest; let errors = 0;
  try {
   await game.listen(0, '127.0.0.1'); const client = new Client(`http://127.0.0.1:${http.address().port}`);
-  const opts = name => ({ version: NETWORK_VERSION, accessToken: fixture.tokenFor(name), vehicleId: 'jeep' });
+  const opts = name => ({ version: NETWORK_VERSION, accessToken: fixture.tokenFor(name), vehicleId: 'rally' });
   const auth = createClient(fixture.url, fixture.env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const login = await auth.auth.signInWithPassword({email:'ana@test.invalid',password:'correct-password'});
   assert.ifError(login.error);
-  let host = await client.create(ROOM_NAME, { version: NETWORK_VERSION, accessToken: login.data.session.access_token, vehicleId: 'jeep' }); rooms.push(host);
+  let host = await client.create(ROOM_NAME, { version: NETWORK_VERSION, accessToken: login.data.session.access_token, vehicleId: 'rally' }); rooms.push(host);
   const attach = (room, observe = false) => { room.onMessage('competition', () => {}); room.onMessage('snapshot', s => { if (observe) latest = s; }); room.onMessage('pong', () => {}); room.onError(() => { errors++; }); };
   attach(host, true); await waitFor(() => latest, 'initial lobby');
   host.send('tournament', { type: 'start', round: 0 }); await pause(100); assert.equal(latest.tournament.phase, 'lobby'); assert(errors > 0);
-  for (const [name, vehicleId] of [['Bruno','crawler'],['Carla','rally'],['Diogo','gt3']]) { const room = await client.joinById(host.roomId, { ...opts(name), vehicleId }); rooms.push(room); attach(room); }
+  for (const [name, vehicleId] of [['Bruno','crawler'],['Carla','rally'],['Diogo','crawler']]) { const room = await client.joinById(host.roomId, { ...opts(name), vehicleId }); rooms.push(room); attach(room); }
   await waitFor(() => latest.players.length === 4, 'four-player lobby');
-  assert.equal(new Set(latest.tournament.members.map(m => m.vehicleId)).size, 4);
+  assert.equal(new Set(latest.tournament.members.map(m => m.vehicleId)).size, 2);
   await assert.rejects(client.joinById(host.roomId, opts('Quinto')), /full|locked|maxClients/i);
   const separate = await client.create(ROOM_NAME, opts('Isolado')); rooms.push(separate); let isolated;
   separate.onMessage('snapshot', s => { isolated = s; }); separate.onMessage('competition', () => {});

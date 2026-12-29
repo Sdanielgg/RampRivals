@@ -72,7 +72,7 @@ assert.equal(fx.points.visible,false);
 fx.dispose();
 console.log('Surface particles passed: exact puddles, road materials, tyres, asphalt/air/idle exclusion, splash burst, lifetime and reduced graphics.');
 
-const car=createPhysics('jeep',undefined,'stunt'),spray=createStuntParticles(42);
+const car=createPhysics('rally',undefined,'stunt'),spray=createStuntParticles(42);
 const start=stuntPointAt(6);
 car.reset({x:water.x,z:start.z,y:1.5,yaw:0});
 for(let i=0;i<120;i++)car.step(1/60,{...emptyControls(),brake:true});

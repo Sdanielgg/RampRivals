@@ -11,7 +11,7 @@ async function run(){
  try{
   await game.listen(0,'127.0.0.1');const client=new Client(`http://127.0.0.1:${http.address().port}`);
   const token=fixture.tokenFor('Ana');const peerToken=fixture.tokenFor('Bruno');fixture.balances.set(fixture.users.get('Bruno').id,500);
-  host=await client.create(ROOM_NAME,{version:NETWORK_VERSION,accessToken:token,vehicleId:'jeep'});
+  host=await client.create(ROOM_NAME,{version:NETWORK_VERSION,accessToken:token,vehicleId:'rally'});
   host.onMessage('snapshot',s=>{latest=s;});host.onMessage('competition',()=>{});host.onError(()=>{});
   peer=await client.joinById(host.roomId,{version:NETWORK_VERSION,accessToken:peerToken,vehicleId:'rally'});
   peer.onMessage('snapshot',s=>{peerState=s;});peer.onMessage('competition',()=>{});peer.onError(()=>{});

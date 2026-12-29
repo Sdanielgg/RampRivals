@@ -31,7 +31,7 @@ import { interfaceTiming } from '@/game/interface-config';
 type Scene = ReturnType<typeof createScene>;
 type ControlKey = keyof Controls;
 
-export default function DrivingScene({ initialCar = 'jeep', course = 'garage', connection }: {
+export default function DrivingScene({ initialCar = 'rally', course = 'garage', connection }: {
   initialCar?: VehicleId; course?: TestLocation | LocalCourseId;
   connection?: { room: import('colyseus.js').Room; client: import('colyseus.js').Client; onAdopt: () => void };
 }) {
@@ -55,7 +55,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   const challengeState = useRef(challengeStatus);
   const [challengeMenuOpen, setChallengeMenuOpen] = useState(false);
   const challengeMenuVisible = useRef(false);
-  const [challengeVehicle, setChallengeVehicle] = useState<VehicleId>('jeep');
+  const [challengeVehicle, setChallengeVehicle] = useState<VehicleId>('rally');
   const [challengeMenuCourse, setChallengeMenuCourse] = useState<LocalCourseId>(course === 'stunt' ? 'stunt' : 'challenge');
   const [challengeMenuBest, setChallengeMenuBest] = useState<Partial<Record<VehicleId, number>>>({});
   const challengeCourseRef = useRef<LocalCourseId>(course === 'stunt' ? 'stunt' : 'challenge');

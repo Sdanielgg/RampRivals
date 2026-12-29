@@ -1,7 +1,7 @@
 import { ConvexPolyhedron, Vec3 } from 'cannon-es';
-import type { VehicleSpec } from './vehicles';
+import type { VehiclePhysicsSpec } from './vehicles';
 
-export function createChassisShape(spec: VehicleSpec) {
+export function createChassisShape(spec: VehiclePhysicsSpec) {
   // Keep the belly clearance, but slope the underside up to both bumpers.
   // A full-length box leaves a low vertical lip that catches shallow obstacles.
   const profile = [

@@ -26,10 +26,8 @@ export function setGlowActive(sprite: THREE.Sprite, active: boolean, textures: P
 }
 
 const positions = {
-  jeep: { front: [.65, .54, -1.86], rear: [.64, .39, 1.86], frontSize: .64, rearSize: .42 },
   crawler: { front: [.49, .52, -1.88], rear: [.59, .68, 1.86], frontSize: .65, rearSize: .48 },
   rally: { front: [.64, .53, -1.82], rear: [.65, .56, 1.83], frontSize: .62, rearSize: .48 },
-  gt3: { front: [.73, .49, -1.66], rear: [.64, .19, 1.94], frontSize: .53, rearSize: .55 },
 } as const;
 
 /** Lamps are at the actual model's lens positions. No collision or network state. */

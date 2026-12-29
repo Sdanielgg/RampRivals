@@ -23,7 +23,7 @@ const { raceSamples } = load('race-track');
 const { challengeSamples } = load('challenge-course');
 const { blockLabel } = load('block-label');
 const { createProceduralTextures, textureKinds, texturePixels, sampleTexture, textureSize, roughnessRanges, roughnessPixels, sampleRoughness, normalRelief, normalPixels, sampleNormalHeight } = load('procedural-textures');
-const { createJeep } = load('jeep');
+const { createVehicleModel } = load('vehicle-model');
 const { vehicles } = load('vehicles');
 const { createRaceTrack } = load('race-track-scene');
 const { createChallengeScene } = load('challenge-scene');
@@ -63,7 +63,7 @@ for (const centre of trees) assert(clearOfRoutes(centre.x, centre.z, 15), 'Trees
 const label = blockLabel('RAMP RIVALS', .085);
 assert(label.geometry.getAttribute('position').count > 0);
 
-for (const car of ['jeep', 'crawler', 'rally', 'gt3']) {
+for (const car of ['rally', 'crawler']) {
   const png = fs.readFileSync(path.resolve(__dirname, '../assets/menu', car + '.png'));
   assert.equal(png.readUInt32BE(16), 900);
   assert.equal(png.readUInt32BE(20), 600);
@@ -146,7 +146,7 @@ assert.equal(glow, textures.getGlow());
 const visualRace = createRaceTrack(textures);
 const textured = [first.ground, ...first.scenery.children, visualRace, challenge.group];
 for (const spec of Object.values(vehicles)) {
-  const car = createJeep(spec, textures); textured.push(car.body, ...car.wheels);
+  const car = createVehicleModel(spec, textures); textured.push(car.body, ...car.wheels);
   const tail = [];
   car.body.traverse(object => { if (object.material?.name === 'tail') tail.push(object.material); });
   assert(tail.length > 0);
@@ -173,7 +173,7 @@ for (const root of textured) root.traverse(object => {
   }
   mapped++;
 });
-assert(mapped > 40, 'World surfaces and all four vehicles use procedural textures');
+assert(mapped > 40, 'World surfaces and both vehicles use procedural textures');
 // A raised box projects a shadow away from the fixed sun and has contact AO below it.
 const box = new THREE.Mesh(new THREE.BoxGeometry(12, 10, 12), new THREE.MeshStandardMaterial()); box.position.y = 5;
 const sampleBake = bakeLightPixels([box], 256);
@@ -270,10 +270,10 @@ assert.equal(normalDisposed.size,textureKinds.length);
 console.log('Normal map checks passed: nine deterministic unit-vector maps, wrapped gradients, same UVs as albedo/roughness and shared disposal.');
 console.log('Roughness checks passed: nine deterministic linear maps, same UVs, differentiated materials and shared disposal.');
 assert(glowDisposed, 'Shared halo texture is also disposed');
-console.log('Emissive checks passed: all four brake lights, active/passed checkpoints, collectible glow, reduced mode and texture disposal.');
+console.log('Emissive checks passed: both cars brake lights, active/passed checkpoints, collectible glow, reduced mode and texture disposal.');
 for (const mesh of [...meshes, ...duplicate, label]) { mesh.geometry.dispose(); mesh.material.dispose(); }
 console.log('Procedural textures passed: ' + textureKinds.length + ' seamless maps, ' + mapped + ' mapped meshes, shared lifetime.');
-console.log(`Visual checks passed: deterministic ground, ${trees.length} trees outside the routes, ${triangles} triangles in 4 static batches, four transparent car renders.`);
+console.log(`Visual checks passed: deterministic ground, ${trees.length} trees outside the routes, ${triangles} triangles in 4 static batches, two transparent car renders.`);
 
 
 // Selective bloom: only emitted light enters the mask, not diffuse paint.

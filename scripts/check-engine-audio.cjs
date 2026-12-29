@@ -22,10 +22,10 @@ for (let i = 0; i < 4; i++) voices.push({
   play() { this.playing = true; this.playCalls++; }, pause() { this.playing = false; },
   replace(source) { this.source = source; this.replaceCalls++; }, setPlaybackRate(rate) { this.rate = rate; this.rateCalls++; },
 });
-const singleClips = { jeep: { coast: 1 }, crawler: { coast: 2 }, rally: { coast: 3 }, gt3: { coast: 4 } };
+const singleClips = { rally: { coast: 1 }, crawler: { coast: 2 } };
 const engineVolume = 0.26;
 const mixer = createEngineMixer(voices.map(coast => ({ coast })), singleClips, engineVolume);
-const idle = { id: 'self', vehicleId: 'jeep', speed: 0, gearing: 'high', accelerating: false, braking: false, distance: 0, own: true };
+const idle = { id: 'self', vehicleId: 'rally', speed: 0, gearing: 'high', accelerating: false, braking: false, distance: 0, own: true };
 const { createPhysics, emptyControls } = load('physics');
 const pedalCar = createPhysics('rally');
 pedalCar.reset({ x: 600, y: 2, z: 0, yaw: 0 });
@@ -39,7 +39,7 @@ assert.equal(pedalCar.getTelemetry().throttle, true, 'The same mobile pedal load
 pedalCar.applyControls(1 / 60, emptyControls());
 assert.equal(pedalCar.getTelemetry().throttle, false, 'Releasing the pedal reports a coasting engine');
 pedalCar.dispose();
-const shiftLimit = vehicles.jeep.high.forwardLimit * 3.6;
+const shiftLimit = vehicles.rally.high.forwardLimit * 3.6;
 for (const vehicleId of Object.keys(vehicles)) for (const gearing of ['low', 'high']) {
   const car = createPhysics(vehicleId);
   car.reset({ x: 600, y: 2, z: 0, yaw: 0 });
@@ -162,17 +162,17 @@ assert.equal(voices[0].volume, intermediateVolume, 'Reversing a fade keeps the c
 mixer.tick(0.08);
 assert.equal(voices[0].playCalls, startsBeforeReverse, 'A rapid focus/mute reversal does not restart playback');
 mixer.update({ active: true, voices: [{ ...idle, vehicleId: 'crawler' }, { ...idle, id: 'friend', vehicleId: 'rally', own: false, distance: 8 }] }); mixer.tick();
-assert.equal(voices[0].source, 2); assert.equal(voices[1].source, 3);
+assert.equal(voices[0].source, 2); assert.equal(voices[1].source, 1);
 assert(voices[1].playing, 'Nearby multiplayer vehicles have their own engine sounds');
 const replacementCounts = voices.map(voice => voice.replaceCalls);
 mixer.update({ active: true, voices: [{ ...idle, id: 'friend', vehicleId: 'rally', own: false, distance: 8 }, { ...idle, vehicleId: 'crawler' }] }); mixer.tick();
 assert.deepEqual(voices.map(voice => voice.replaceCalls), replacementCounts, 'Reordering nearby cars keeps the same audio players and does not reload clips');
-mixer.update({ active: true, voices: [{ ...idle, vehicleId: 'gt3' }] }); mixer.tick();
-assert.equal(voices[0].source, 4, 'GT3 has its own engine clip');
-assert(voices[0].playing, 'GT3 engine plays through the same stable mixer');
+mixer.update({ active: true, voices: [{ ...idle, vehicleId: 'rally' }] }); mixer.tick();
+assert.equal(voices[0].source, 1, 'Return to the first skin uses the first test clip');
+assert(voices[0].playing, 'The engine plays through the same stable mixer');
 mixer.update({ active: true, voices: [idle] }); mixer.tick();
 assert(!voices[1].playing, 'Departing remote vehicles stop their engine sound');
-for (const vehicleId of ['jeep','crawler','rally','gt3']) {
+for (const vehicleId of ['rally','crawler']) {
   mixer.setMuted(true); mixer.setMuted(true);
   mixer.update({active:true,voices:[{...idle,vehicleId},{...idle,id:'friend',own:false,vehicleId,distance:2}]});
   mixer.unlock(); for(let i=0;i<5;i++)mixer.tick();
@@ -190,18 +190,18 @@ const cachedPlayer = { ...voices[0], playing: false, playCalls: 0, replaceCalls:
 const cachedMixer = createEngineMixer([{ coast: cachedPlayer }], null, engineVolume);
 cachedMixer.update({ active: true, voices: [idle] }); cachedMixer.unlock();
 assert.equal(cachedPlayer.replaceCalls, 0, 'Playback waits until sources finish caching');
-cachedMixer.setSources({ ...singleClips, jeep: { coast: { uri: 'file:///engine-jeep.wav' } } }); cachedMixer.tick();
-assert.equal(cachedPlayer.source.uri, 'file:///engine-jeep.wav', 'Playback uses the cached local asset');
+cachedMixer.setSources({ ...singleClips, rally: { coast: { uri: 'file:///engine-rally.wav' } } }); cachedMixer.tick();
+assert.equal(cachedPlayer.source.uri, 'file:///engine-rally.wav', 'Playback uses the cached local asset');
 assert(cachedPlayer.playing); cachedMixer.dispose();
 const snapshot = { players: [
   { id: 'self', body: { position: { x: 0, y: 0, z: 0 } } },
-  ...[100, 10, 5].map((x, i) => ({ id: `p${i}`, vehicleId: 'jeep', speed: 8, gearing: 'high', body: { position: { x, y: 0, z: 0 } } })),
+  ...[100, 10, 5].map((x, i) => ({ id: `p${i}`, vehicleId: 'rally', speed: 8, gearing: 'high', body: { position: { x, y: 0, z: 0 } } })),
 ] };
 assert.deepEqual(nearbyEngines(snapshot, 'self').map(voice => voice.distance), [5, 10], 'Only nearby engines are mixed, closest first');
 snapshot.players[3].throttle = false;
 assert.deepEqual(nearbyEngines(snapshot, 'self').map(voice => voice.accelerating), [false, true], 'A moving remote car can coast; old snapshots still produce engine sound');
 
-const layeredClips = { ...singleClips, jeep: { coast: 1, power: 5 } };
+const layeredClips = { ...singleClips, rally: { coast: 1, power: 5 } };
 const freshPlayer = () => ({ ...voices[0], playing: false, volume: 0, playCalls: 0, replaceCalls: 0, isLoaded: true });
 const coast = freshPlayer(); const power = freshPlayer();
 const layeredMixer = createEngineMixer([{ coast, power }], layeredClips, engineVolume);
@@ -238,14 +238,14 @@ assert(!coast.playing && !power.playing && !coast.volume && !power.volume, 'Leav
 hold({ ...opening, vehicleId: 'crawler' }, 25);
 assert(coast.source === 2 && coast.volume > 0 && !power.playing, 'A one-file replacement never inherits the previous exhaust');
 layeredMixer.dispose();
-const sharedModules = { ...layeredClips, rally: { coast: 1, power: 5 } }; const loads = [];
+const sharedModules = { ...layeredClips, crawler: { coast: 1, power: 5 } }; const loads = [];
 loadEngineBank(sharedModules, async id => { loads.push(id); return { uri: String(id) }; })
   .then(bank => {
-    assert.deepEqual(loads.sort(), [1, 2, 4, 5]);
-    assert.equal(bank.jeep.power.uri, '5'); assert.equal(bank.crawler.power, undefined);
+    assert.deepEqual(loads.sort(), [1, 5]);
+    assert.equal(bank.rally.power.uri, '5'); assert.equal(bank.crawler.power.uri, '5');
   }).catch(error => { console.error(error); process.exitCode = 1; });
 
-for (const id of ['jeep', 'crawler', 'rally', 'gt3']) {
+for (const id of ['rally', 'crawler']) {
   for (const mode of ['coast', 'power']) {
     const recorded = fs.readFileSync(path.resolve(__dirname, `../assets/audio/${id}-${mode}.wav`));
     assert.equal(recorded.toString('ascii', 8, 12), 'WAVE'); assert.equal(recorded.readUInt16LE(20), 1);
@@ -327,27 +327,27 @@ const hornPlayers = Array.from({ length: 4 }, () => ({
   play() { this.playing = true; this.plays++; }, pause() { this.playing = false; this.pauses++; },
   replace() { this.replacements++; }, setPlaybackRate(rate) { this.rate = rate; },
 }));
-const ownHorn = { id: 'self', vehicleId: 'jeep', tone: 'auto', honking: true, distance: 0, own: true };
-assert.equal(new Set(['jeep', 'crawler', 'rally', 'gt3'].map(id => hornRate(id, 'auto'))).size, 4, 'Each vehicle has a distinct automatic horn pitch');
-assert(hornRate('jeep', 'low') < hornRate('jeep', 'mid') && hornRate('jeep', 'mid') < hornRate('jeep', 'high'), 'Manual horn tones run from low to high');
+const ownHorn = { id: 'self', vehicleId: 'rally', tone: 'auto', honking: true, distance: 0, own: true };
+assert.equal(new Set(['rally', 'crawler'].map(id => hornRate(id, 'auto'))).size, 1, 'Automatic horn tone is shared by the two cars');
+assert(hornRate('rally', 'low') < hornRate('rally', 'mid') && hornRate('rally', 'mid') < hornRate('rally', 'high'), 'Manual horn tones run from low to high');
 assert(isHornTone('auto') && isHornTone('high') && !isHornTone(100000) && !isHornTone('unknown'), 'Only the supported horn tones are accepted');
 const horns = createHornMixer(hornPlayers);
 horns.update({ active: true, voices: [ownHorn] }); horns.tick();
 assert.equal(hornPlayers[0].plays, 0, 'Horn waits for its cached clip');
 horns.setSource(9); horns.tick();
-assert.equal(hornPlayers[0].plays, 1); assert.equal(hornPlayers[0].rate, hornRate('jeep', 'auto'));
+assert.equal(hornPlayers[0].plays, 1); assert.equal(hornPlayers[0].rate, hornRate('rally', 'auto'));
 assert.equal(hornPlayers[0].shouldCorrectPitch, false, 'Horn playback changes the actual pitch');
 const initialHornGain = hornPlayers[0].volume;
 for (let i = 0; i < 20; i++) horns.tick();
 assert(hornPlayers[0].volume > initialHornGain, 'Horn attacks with a short fade');
 horns.update({ active: true, voices: [{ ...ownHorn, tone: 'high' }] }); horns.tick();
-assert.equal(hornPlayers[0].rate, hornRate('jeep', 'high'));
+assert.equal(hornPlayers[0].rate, hornRate('rally', 'high'));
 assert.equal(hornPlayers[0].plays, 1); assert.equal(hornPlayers[0].replacements, 1, 'Changing pitch keeps the continuous horn source');
 horns.update({ active: true, voices: [{ ...ownHorn, honking: false }] }); horns.tick();
 assert(hornPlayers[0].playing && hornPlayers[0].volume > 0, 'Releasing a horn fades before pausing');
 for (let i = 0; i < 30; i++) horns.tick();
 assert(!hornPlayers[0].playing && hornPlayers[0].volume === 0, 'Released horn becomes fully silent');
-const quartet = [ownHorn, ...['crawler', 'rally', 'gt3'].map((vehicleId, i) => ({ ...ownHorn, id: `friend${i}`, vehicleId, distance: 8 + i * 5, own: false }))];
+const quartet = [ownHorn, ...['crawler', 'rally', 'crawler'].map((vehicleId, i) => ({ ...ownHorn, id: `friend${i}`, vehicleId, distance: 8 + i * 5, own: false }))];
 horns.update({ active: true, voices: quartet });
 for (let i = 0; i < 20; i++) horns.tick();
 assert(hornPlayers.every(player => player.playing), 'Four players can sound their horns together');
@@ -363,7 +363,7 @@ assert(hornPlayers.every(player => !player.playing), 'Focus loss and menus relea
 horns.dispose();
 const hornSnapshot = { players: [
   { id: 'self', body: { position: { x: 0, y: 0, z: 0 } } },
-  ...[10, 40, 100].map((x, i) => ({ id: `horn${i}`, vehicleId: 'gt3', horn: true, hornTone: 'low', body: { position: { x, y: 0, z: 0 } } })),
+  ...[10, 40, 100].map((x, i) => ({ id: `horn${i}`, vehicleId: 'rally', horn: true, hornTone: 'low', body: { position: { x, y: 0, z: 0 } } })),
 ] };
 assert.deepEqual(nearbyHorns(hornSnapshot, 'self').map(voice => voice.distance), [10, 40], 'Remote horns are audible only within 80 metres');
 const hornWav = fs.readFileSync(path.resolve(__dirname, '../assets/audio/horn.wav'));

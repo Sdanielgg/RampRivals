@@ -185,7 +185,7 @@ export abstract class DriveRoom extends Room {
           if (Date.now() - player.lastInput > 500) this.flushInput(player);
           if (player.suspended || player.identity.expiresAt <= Date.now()) { player.controls = { ...emptyControls(), brake: true }; player.horn = false; }
           const countdown = player.competition.status().phase === 'countdown';
-          player.car.applyControls(dt, countdown || !this.controlsEnabled(player) ? { ...emptyControls(), brake: true } : player.controls, player.gearing);
+          player.car.applyControls(dt,player.controls,player.gearing,countdown||!this.controlsEnabled(player));
         }
         this.world.step(dt); this.tick++;
         for (const player of this.players.values()) {
@@ -238,7 +238,7 @@ export abstract class DriveRoom extends Room {
     if (this.tournament.snapshot().started || this.tournament.snapshot().phase !== 'lobby' || this.players.size >= MAX_PLAYERS) throw new ServerError(403, 'A sala já está completa ou em competição.');
     const used = new Set([...this.players.values()].map(player => player.slot));
     let slot = 0; while (used.has(slot)) slot++;
-    const vehicleId = isVehicleId(options.vehicleId) ? options.vehicleId : 'jeep';
+    const vehicleId = isVehicleId(options.vehicleId) ? options.vehicleId : 'rally';
     this.tournament.add({ id: client.sessionId, userId: identity.userId, name: identity.name, color: identity.color, vehicleId, slot, connected: true });
     const player: Player = {
       connection: client, resumeUntil: 0, resumeToken: null, resumeIdentity: null, epoch: 0, resumed: false, kicked: false, authVersion: 0,

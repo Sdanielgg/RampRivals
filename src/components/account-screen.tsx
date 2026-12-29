@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/auth-provider';
 import { authErrorMessage, profileRules, type CompetitionResult } from '@/auth/profile';
 import { MenuUI as ui } from '@/constants/game-ui';
 import type { GameHistory } from '@/auth/game-history';
-import { vehicles, type VehicleId } from '@/game/vehicles';
+import { vehicleName } from '@/game/vehicles';
 
 export default function AccountScreen() {
   const auth = useAuth();
@@ -43,7 +43,7 @@ function AccountForm() {
         {button('Guardar perfil', () => { void perform(() => auth.saveProfile(name, color)); })}
         {!auth.profile && button('Tentar carregar perfil', () => { void perform(auth.loadProfile); }, true)}
         {button('Carregar resultados guardados', () => { void perform(async () => { setResults(await auth.results()); auth.setMessage('Resultados atualizados.'); }); }, true)}
-        {results.map(result => <Text style={styles.text} key={result.id}>{new Date(result.created_at).toLocaleDateString('pt-PT')} · {vehicles[result.vehicle_id as VehicleId]?.name ?? result.vehicle_id} · {(result.elapsed_ms / 1000).toFixed(2)} s · {result.course_id === 'serra-circuit-race-v3' ? 'Competição com melhorias' : result.course_id === 'serra-circuit-race-v2' ? 'Competição com economia' : result.course_id === 'serra-circuit-race-v1' ? 'Competição base' : 'Treino individual'}{result.round_number ? ` · Ronda ${result.round_number} · +${result.points_awarded ?? 0} pontos` : ''}{result.course_id === 'serra-circuit-race-v3' && result.upgrade_levels ? ` · Motor ${result.upgrade_levels.engine} / Depósito ${result.upgrade_levels.tank} / Ar ${result.upgrade_levels.air}` : ''}</Text>)}
+        {results.map(result => <Text style={styles.text} key={result.id}>{new Date(result.created_at).toLocaleDateString('pt-PT')} · {vehicleName(result.vehicle_id)} · {(result.elapsed_ms / 1000).toFixed(2)} s · {result.course_id === 'serra-circuit-race-v3' ? 'Competição' : result.course_id === 'serra-circuit-race-v2' ? 'Competição com economia' : result.course_id === 'serra-circuit-race-v1' ? 'Competição base' : 'Treino individual'}{result.round_number ? ` · Ronda ${result.round_number} · +${result.points_awarded ?? 0} pontos` : ''}{result.course_id === 'serra-circuit-race-v3' && result.upgrade_levels ? ` · Motor ${result.upgrade_levels.engine} / Depósito ${result.upgrade_levels.tank} / Ar ${result.upgrade_levels.air}` : ''}</Text>)}
         {button('Carregar saldo, estatísticas e histórico', () => { void perform(async () => { setHistory(await auth.history()); auth.setMessage('Histórico atualizado.'); }); }, true)}
         {history && <>
           <Text style={styles.title}>Saldo · {history.balance} moedas</Text>
@@ -52,10 +52,10 @@ function AccountForm() {
           <Text style={styles.label}>Últimas rondas guardadas</Text>
           {history.rounds.map(round => <Text style={styles.text} key={round.id}>{new Date(round.created_at).toLocaleDateString('pt-PT')} · Ronda {round.round_number} · {round.winner_user_id === auth.session?.user.id ? 'Vitória · +1 ponto' : round.winner_user_id ? 'Vitória de outro participante' : 'Sem chegada válida'}</Text>)}
           <Text style={styles.label}>Participações e melhorias por competição</Text>
-          {history.competitions.map(c => <Text style={styles.text} key={c.competition_id}>{c.competition_id.slice(0, 8)} · {c.points} pontos · {vehicles[c.vehicle_id as VehicleId]?.name ?? c.vehicle_id}</Text>)}
-          {history.upgrades.map(u => <Text style={styles.text} key={`${u.competition_id}:${u.vehicle_id}`}>{u.competition_id.slice(0, 8)} · {vehicles[u.vehicle_id as VehicleId]?.name ?? u.vehicle_id} · Motor {u.engine} / Depósito {u.tank} / Ar {u.air}</Text>)}
+          {history.competitions.map(c => <Text style={styles.text} key={c.competition_id}>{c.competition_id.slice(0, 8)} · {c.points} pontos · {vehicleName(c.vehicle_id)}</Text>)}
+          {history.upgrades.map(u => <Text style={styles.text} key={`${u.competition_id}:${u.vehicle_id}`}>{u.competition_id.slice(0, 8)} · {vehicleName(u.vehicle_id)} · Motor {u.engine} / Depósito {u.tank} / Ar {u.air}</Text>)}
           <Text style={styles.label}>Últimos movimentos de dinheiro</Text>
-          {history.movements.map(m => <Text style={styles.text} key={m.id}>{new Date(m.created_at).toLocaleDateString('pt-PT')} · {m.kind === 'purchase' ? 'Compra' : m.kind === 'coin' ? 'Moeda' : 'Salto'} · {m.amount > 0 ? '+' : ''}{m.amount} moedas{m.vehicle_id ? ` · ${vehicles[m.vehicle_id as VehicleId]?.name ?? m.vehicle_id}` : ''}</Text>)}
+          {history.movements.map(m => <Text style={styles.text} key={m.id}>{new Date(m.created_at).toLocaleDateString('pt-PT')} · {m.kind === 'purchase' ? 'Compra' : m.kind === 'coin' ? 'Moeda' : 'Salto'} · {m.amount > 0 ? '+' : ''}{m.amount} moedas{m.vehicle_id ? ` · ${vehicleName(m.vehicle_id)}` : ''}</Text>)}
           {!history.movements.length && <Text style={styles.text}>Ainda sem movimentos guardados.</Text>}
         </>}
         {button('Terminar sessão', () => { void perform(auth.logout); }, true)}

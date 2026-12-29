@@ -1,5 +1,8 @@
 # Ramp Rivals — Competição de 2 a 4 jogadores
 
+> Atualização: protocolo 13. Vale Rally e Rocha Crawler são as únicas carroçarias ativas e usam a mesma física, depósito, consumo e controlo aéreo. As compras de desempenho estão suspensas, sem apagar saldos ou níveis históricos. O fluxo de compras abaixo documenta a implementação histórica.
+
+
 ## Jogar
 
 1. Iniciar sessão Supabase e criar/entrar na sala por código.

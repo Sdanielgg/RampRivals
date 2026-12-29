@@ -42,7 +42,7 @@ econ.cancel(); for(let i=0;i<40;i++) econ.step(dt,atFuel,true,12,12);
 assert(!econ.status().collected.includes(fuelPickup.id),'A full tank does not waste a fuel pickup');
 assert.equal(econ.step(dt,atFuel,true,9,12),3); assert.equal(econ.step(dt,atFuel,true,9,12),0,'Fuel pickup cannot be repeated');
 
-for(const id of ['jeep','crawler','rally','gt3']) {
+for(const id of ['rally','crawler']) {
  const car=createPhysics(id); for(let i=0;i<180;i++) car.step(dt,emptyControls()); car.beginCompetitionEconomy();
  assert.equal(car.getFuel().capacity,fuelRules[id].capacity);
  const initial=car.getFuel().fuel; car.step(dt,{...emptyControls(),throttle:true}); assert(car.getFuel().fuel<initial);
@@ -59,12 +59,12 @@ const grounded=createPhysics(); for(let i=0;i<180;i++) grounded.step(dt,emptyCon
 for(let i=0;i<30;i++) grounded.step(dt,{...emptyControls(),flipBackward:true}); assert(Math.abs(grounded.chassis.angularVelocity.x)<0.1,'Ground controls do not apply aerial torque');
 grounded.reset({x:0,y:10,z:0,yaw:0}); for(let i=0;i<20;i++) grounded.step(dt,{...emptyControls(),flipBackward:true}); assert(grounded.chassis.angularVelocity.x>1,'Airborne rotation applies physical torque'); grounded.dispose();
 
-// A controlled initial speed within the Crawler's HIGH range, followed by the
+// A controlled initial speed within the common HIGH range, followed by the
 // real ramp, suspension, aerial torque and landing. No orientation is injected.
 const jumper=createPhysics('crawler'); jumper.beginCompetitionEconomy(); jumper.reset({x:73.5,y:1.5,z:1,yaw:0});
 const physicalTracker=createStuntTracker();const physicalRewards=[];let pitch=0,lastPitch=0;
 for(let i=0;i<330;i++) {
- if(i===90)jumper.chassis.velocity.set(0,0,-16);
+ if(i===90)jumper.chassis.velocity.set(0,0,-15);
  const s=jumper.getStuntSample();const q=jumper.chassis.quaternion;const current=2*Math.atan2(q.x,q.w);
  let delta=current-lastPitch;while(delta>Math.PI)delta-=2*Math.PI;while(delta< -Math.PI)delta+=2*Math.PI;pitch+=delta;lastPitch=current;
  const controls={...emptyControls(),throttle:i>90&&s.wheels>0};
@@ -75,10 +75,10 @@ assert.equal(physicalRewards.length,1,'A physical ramp flip can be landed and pa
 
 const {createPrediction}=require('../build-server/src/game/prediction.js');const {NETWORK_VERSION}=require('../build-server/src/game/network-types.js');
 const serverCar=createPhysics();serverCar.beginCompetitionEconomy();for(let i=0;i<90;i++)serverCar.step(dt,emptyControls());
-const pred=createPrediction();const snap=(tick,ack)=>({version:NETWORK_VERSION,tick,players:[{id:'self',vehicleId:'jeep',revision:0,acknowledgedSeq:ack,controlsEnabled:true,body:{position:serverCar.getState().position,quaternion:serverCar.getState().quaternion},physics:serverCar.getState()}]});
+const pred=createPrediction();const snap=(tick,ack)=>({version:NETWORK_VERSION,tick,players:[{id:'self',vehicleId:'rally',revision:0,acknowledgedSeq:ack,controlsEnabled:true,body:{position:serverCar.getState().position,quaternion:serverCar.getState().quaternion},physics:serverCar.getState()}]});
 pred.reconcile(snap(0,-1),'self');const commands=[];for(let i=0;i<12;i++)commands.push(...pred.advance(dt,{...emptyControls(),throttle:true},'high'));
 for(const c of commands.slice(0,6))serverCar.step(dt,c.controls,c.gearing);pred.reconcile(snap(6,commands[5].seq),'self');
-assert(Math.abs(pred.pose().car.getFuel().fuel-(fuelRules.jeep.capacity-12*dt*fuelRules.jeep.litresPerSecond))<1e-8,'Fuel ACK/replay never consumes twice');
+assert(Math.abs(pred.pose().car.getFuel().fuel-(fuelRules.rally.capacity-12*dt*fuelRules.rally.litresPerSecond))<1e-8,'Fuel ACK/replay never consumes twice');
 pred.dispose();serverCar.dispose();
 
 async function walletTest(){

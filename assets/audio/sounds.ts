@@ -7,10 +7,8 @@ export const sounds = {
   engineVolume: 0.26,
   engines: {
     // coast = acelerador solto; power = a acelerar (opcional).
-    jeep: { coast: require('./jeep-coast.wav'), power: require('./jeep-power.wav') },
-    crawler: { coast: require('./crawler-coast.wav'), power: require('./crawler-power.wav') },
+    crawler: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
     rally: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
-    gt3: { coast: require('./gt3-coast.wav'), power: require('./gt3-power.wav') },
   } satisfies EngineBank<number>,
   horn: require('./horn.wav') as number,
 };

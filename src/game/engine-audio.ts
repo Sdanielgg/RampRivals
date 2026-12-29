@@ -1,4 +1,4 @@
-import { vehicleList, vehicles, type VehicleId } from './vehicles';
+import { vehicleList, sharedVehiclePhysics, type VehicleId } from './vehicles';
 import type { Gearing } from './physics';
 import type { RoomSnapshot } from './network-types';
 
@@ -49,7 +49,7 @@ function shiftGain(remaining: number) {
   return 0.4 + 0.6 * recovery * recovery * (3 - 2 * recovery);
 }
 function roadSpeedFraction(voice: EngineVoice) {
-  const limit = vehicles[voice.vehicleId][voice.gearing].forwardLimit * 3.6;
+  const limit = sharedVehiclePhysics[voice.gearing].forwardLimit * 3.6;
   return Math.max(0, voice.speed) / limit;
 }
 export function automaticGear(voice: EngineVoice, previous = 0) {
@@ -86,7 +86,7 @@ export function createEngineTransmission() {
     },
     reset() { range = null; engage(0); },
     update(voice: EngineVoice, dt: number) {
-      const limit = vehicles[voice.vehicleId][voice.gearing].forwardLimit * 3.6;
+      const limit = sharedVehiclePhysics[voice.gearing].forwardLimit * 3.6;
       const jumped = Math.abs(voice.speed - previousSpeed) > limit * 0.30;
       previousSpeed = voice.speed;
       // Bind a newly audible car or a corrected network position directly to
@@ -112,7 +112,7 @@ export function createEngineTransmission() {
 }
 
 export function engineParameters(voice: EngineVoice, gear = initialGear(voice)) {
-  const range = vehicles[voice.vehicleId][voice.gearing];
+  const range = sharedVehiclePhysics[voice.gearing];
   const reversing = voice.reverse || gear === reverseGear;
   const revs = reversing
     ? Math.min(1, Math.max(0, voice.speed) / (range.reverseLimit * 3.6))

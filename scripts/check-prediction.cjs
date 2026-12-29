@@ -4,7 +4,7 @@ const { createPhysics, emptyControls } = require('../build-server/src/game/physi
 const { NETWORK_VERSION } = require('../build-server/src/game/network-types.js');
 const { networkTiming } = require('../build-server/src/game/network-config.js');
 const dt = 1 / networkTiming.simulationHz;
-function player(car, tick, ack = -1, revision = 0) { return { id: 'self', name: 'Self', vehicleId: 'jeep', gearing: 'high', revision, body: { position: { ...car.chassis.position }, quaternion: { ...car.chassis.quaternion } }, wheels: [], speed: 0, reverse: false, horn: false, hornTone: 'auto', physics: car.getState(), acknowledgedSeq: ack, controlsEnabled: true }; }
+function player(car, tick, ack = -1, revision = 0) { return { id: 'self', name: 'Self', vehicleId: 'rally', gearing: 'high', revision, body: { position: { ...car.chassis.position }, quaternion: { ...car.chassis.quaternion } }, wheels: [], speed: 0, reverse: false, horn: false, hornTone: 'auto', physics: car.getState(), acknowledgedSeq: ack, controlsEnabled: true }; }
 function snapshot(car, tick, ack = -1, revision = 0) { return { version: NETWORK_VERSION, tick, players: [player(car, tick, ack, revision)] }; }
 for (const fps of [30, 60, 144]) {
   const authoritative = createPhysics(); for (let i = 0; i < 180; i++) authoritative.step(dt, emptyControls());

@@ -12,7 +12,7 @@ const onServer = () => false;
 
 export default function Play() {
   const { car, course, address, code, mode } = useLocalSearchParams<{ car?: string; course?: string; address?: string; code?: string; mode?: string }>();
-  const vehicle = isVehicleId(car) ? car : 'jeep';
+  const vehicle = isVehicleId(car) ? car : 'rally';
   const track = course === 'trail' || course === 'race' || course === 'challenge' || course === 'stunt' ? course : 'garage';
   const { getAccessToken } = useAuth();
   const mounted = useSyncExternalStore(subscribe, onDevice, onServer);

@@ -37,14 +37,14 @@ for (const gate of challengeGates.slice(1)) crossing(gate);
 assert.equal(run.status().phase, 'finished'); const result = run.status().elapsed;
 run.step(10, challengeSpawn); assert.equal(run.status().elapsed, result, 'Finish freezes the clock');
 run.start(); assert.equal(run.status().best, result); assert.equal(run.status().passed, 0); assert.equal(run.status().recoveries, 0);
-run.start('gt3'); assert.equal(run.status().best, null, 'Each car starts with its own record');
-assert.equal(run.status().bestByVehicle.jeep, result, 'Changing cars preserves the previous car record');
+run.start('crawler'); assert.equal(run.status().best, null, 'Each car starts with its own record');
+assert.equal(run.status().bestByVehicle.rally, result, 'Changing cars preserves the previous car record');
 run.step(3,challengeSpawn);
 for (const gate of challengeGates) crossing(gate);
 assert.equal(run.status().phase,'finished');
-assert.equal(run.status().bestByVehicle.jeep,result,'Finishing with another car does not overwrite the 4x4 record');
-assert(run.status().bestByVehicle.gt3>0,'The GT3 receives its own result');
-run.start('jeep'); assert.equal(run.status().best, result);
+assert.equal(run.status().bestByVehicle.rally,result,'Finishing with another car does not overwrite the Rally record');
+assert(run.status().bestByVehicle.crawler>0,'The Crawler receives its own result');
+run.start('rally'); assert.equal(run.status().best, result);
 run.cancel(); assert.equal(run.status().phase, 'idle');
 console.log('Checkpoint checks passed: countdown, order, direction, width, checkpoint respawn without time penalty, finish, replay and session best.');
 
@@ -88,4 +88,4 @@ for (const spec of vehicleList) {
  assert(physicalRun.status().bestByVehicle[spec.id]>0);
  car.dispose();
 }
-assert(challengeHeightAt(-90,64)>1.4);console.log('All four cars completed the extended challenge.');
+assert(challengeHeightAt(-90,64)>1.4);console.log('Both cars completed the extended challenge.');

@@ -1,5 +1,8 @@
 # Ramp Rivals — Garagem e persistência
 
+> Atualização: protocolo 13. Vale Rally e Rocha Crawler são as únicas carroçarias ativas e usam a mesma física, depósito, consumo e controlo aéreo. As compras de desempenho estão suspensas, sem apagar saldos ou níveis históricos. O fluxo de compras abaixo documenta a implementação histórica.
+
+
 ## Âmbito escolhido
 
 O saldo já era **global por conta**, em `player_state.balance`. Foi preservado: não é reiniciado nem copiado para cada competição. Duas competições da mesma conta usam a mesma carteira, protegida por bloqueio da linha na base de dados.

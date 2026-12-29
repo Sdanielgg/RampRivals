@@ -6,8 +6,8 @@ const { createPhysics, emptyControls } = require('../build-server/src/game/physi
 const { Vec3 } = require('cannon-es');
 const dt = 1 / 60;
 const origin = { x: 70, y: 1, z: -8 };
-const alice = { id: 'a', userId: '20000000-0000-4000-8000-000000000002', name: 'Alice', color: '#123456', vehicleId: 'jeep', slot: 0, connected: true };
-const bob = { id: 'b', userId: '10000000-0000-4000-8000-000000000001', name: 'Bob', color: '#abcdef', vehicleId: 'gt3', slot: 1, connected: true };
+const alice = { id: 'a', userId: '20000000-0000-4000-8000-000000000002', name: 'Alice', color: '#123456', vehicleId: 'rally', slot: 0, connected: true };
+const bob = { id: 'b', userId: '10000000-0000-4000-8000-000000000001', name: 'Bob', color: '#abcdef', vehicleId: 'rally', slot: 1, connected: true };
 const positions = () => new Map([['a', { ...origin }], ['b', { ...origin }]]);
 const route = [origin, ...Array.from({ length: raceSamples.length + 1 }, (_, i) => ({ ...raceSamples[(circuitRules.startSample + i) % raceSamples.length], y: 1 }))];
 function begin(race, round) { race.ready('a', true); race.ready('b', true); race.start('a', round, 'match', `round-${round}`); while (race.snapshot().phase === 'countdown') race.step(dt, positions()); }
@@ -61,9 +61,9 @@ assert(lap.recover(4, -2)); assert.equal(lap.status().penaltyMs, 0);
 assert.equal(circuitCheckpoints.length, 13); assert.equal(circuitRules.sectors, 12);
 const gate=circuitCheckpoints[0];const absentLap=createCircuitLap({x:gate.x-gate.dx*.1,y:1,z:gate.z-gate.dz*.1});
 absentLap.step(dt,{x:gate.x+gate.dx*.1,y:1,z:gate.z+gate.dz*.1},false);assert.equal(absentLap.status().passed,0);assert(absentLap.status().needsRecovery,'Crossing a checkpoint while absent requires recovery instead of awarding progress');
-for (const [slot, id] of ['jeep', 'crawler', 'rally', 'gt3'].entries()) {
+for (const [slot, id] of ['rally', 'crawler', 'rally', 'crawler'].entries()) {
   const car = createPhysics(id); car.startRace(slot);
-  for (let i = 0; i < 180; i++) car.step(dt, { ...emptyControls(), brake: true });
+  for (let i = 0; i < 180; i++) car.step(dt,emptyControls(),'high',true,true);
   const physicalLap = createCircuitLap(car.chassis.position); let finished = false;
   for (let tick = 0; tick < 80 * 60; tick++) {
     let nearest = 0; let distance = Infinity;

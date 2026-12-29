@@ -1,6 +1,10 @@
 import type { VehicleId } from './vehicles';
-import { vehicles } from './vehicles';
-import { economyRules, fuelRules } from './economy-config';
+import { vehicles, sharedVehiclePhysics } from './vehicles';
+import { economyRules, fuelRules, sharedFuelRule } from './economy-config';
+
+// Legacy purchase records remain readable, but new races use equal performance.
+export const performanceUpgradesEnabled=false;
+export function balancedParameters(){return {lowForce:sharedVehiclePhysics.low.engineForce,highForce:sharedVehiclePhysics.high.engineForce,capacity:sharedFuelRule.capacity,airAcceleration:economyRules.airAngularAcceleration};}
 
 export const upgradeRules = {
   version: 1,

@@ -2,7 +2,7 @@ import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, 
 import { terrainHeights, terrainHeightAt, trail, trailStart } from './terrain';
 import { TerrainVehicle } from './terrain-vehicle';
 import { createRolloverDetector, ghostDuration, vehicleCollisionGroup, vehicleCollisionMask } from './respawn-rules';
-import { vehicles, type VehicleId } from './vehicles';
+import { defaultVehicleId,sharedVehiclePhysics,sharedStuntSuspension,type VehicleId } from './vehicles';
 import { fitWheelToTerrain } from './wheel-terrain';
 import { createChassisShape } from './chassis-shape';
 import { addRaceTrackCollisions, raceSpawn } from './race-track';
@@ -13,7 +13,7 @@ import { challengeHeightAt } from './challenge-course';
 import { economyRules, fuelRules } from './economy-config';
 import { enableEconomyCourse, disableEconomyCourse, economyHeightAt } from './economy-course';
 import type { StuntSample } from './stunts';
-import { baseUpgrades, upgradedParameters, validateUpgrades, type UpgradeLevels } from './upgrades';
+import { baseUpgrades, balancedParameters, validateUpgrades, type UpgradeLevels } from './upgrades';
 import { createEngineTransmission, engineParameters, type TransmissionState } from './engine-audio';
 
 export type Controls = { left: boolean; right: boolean; throttle: boolean; reverse: boolean; brake: boolean; flipForward?: boolean; flipBackward?: boolean };
@@ -26,12 +26,6 @@ type StateVector = { x: number; y: number; z: number };
 export type VehiclePhysicsState = { position: StateVector; quaternion: StateVector & { w: number }; velocity: StateVector; angularVelocity: StateVector; steering: number; transmission?: TransmissionState; competitionFuel?: number; competitionUpgrades?: UpgradeLevels; ghostRemaining?: number; wheels: { rotation: number; deltaRotation: number; suspensionLength: number; steering: number; isInContact?: boolean }[] };
 // Longer spring travel and near-critical damping for the jump-focused race.
 // Ordinary trail driving and the server keep their original vehicle setup.
-const stuntSuspension: Record<VehicleId, { rest: number; travel: number; stiffness: number; compression: number; rebound: number }> = {
-  jeep: { rest: .44, travel: .32, stiffness: 26, compression: 5.8, rebound: 6.0 },
-  crawler: { rest: .57, travel: .43, stiffness: 24, compression: 5.5, rebound: 5.8 },
-  rally: { rest: .29, travel: .23, stiffness: 32, compression: 6.3, rebound: 6.5 },
-  gt3: { rest: .26, travel: .21, stiffness: 38, compression: 6.7, rebound: 7.0 },
-};
 const terrainMaterial = new Material('terrain');
 const skidMaterial = new Material('chassis-skid');
 const tyreStopMaterial = new Material('tyre-bump-stop');
@@ -98,14 +92,14 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' = false) 
   return world;
 }
 
-export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World, includeChallenge: boolean | 'stunt' = false) {
-  const spec = vehicles[vehicleId];
-  const suspension = includeChallenge === 'stunt' ? stuntSuspension[vehicleId] : {
+export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWorld?: World, includeChallenge: boolean | 'stunt' = false) {
+  const spec = sharedVehiclePhysics;
+  const suspension = includeChallenge === 'stunt' ? sharedStuntSuspension : {
     rest: spec.suspensionRest, travel: spec.suspensionTravel, stiffness: spec.suspensionStiffness, compression: 4.4, rebound: 2.3,
   };
   let competitionFuel: number | null = null;
   let competitionUpgrades = baseUpgrades();
-  let tuning = upgradedParameters(vehicleId, competitionUpgrades);
+  let tuning = balancedParameters();
   const fixedTimeStep = 1 / 60;
   const world = sharedWorld ?? createPhysicsWorld(includeChallenge);
   const chassis = new Body({ mass: spec.mass, material: skidMaterial, linearDamping: 0.15, angularDamping: 0.5, collisionFilterGroup:vehicleCollisionGroup });
@@ -389,7 +383,10 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
   // Apply once per physics tick in solo and shared server worlds, independently
   // of the render frame rate. Airborne or overturned cars receive no downforce.
   if (spec.downforceCoefficient) world.addEventListener('preStep', applyAerodynamics);
-  function applyControls(dt: number, input: Controls, gearing: Gearing = 'high') {
+  function applyControls(dt: number, input: Controls, gearing: Gearing = 'high', hold=false) {
+    // Countdown/finished/disconnected cars use a real parking brake, not the
+    // player's combined brake/reverse pedal (which reverses at low speed).
+    if(hold)input=emptyControls();
     chassis.quaternion.vmult(forwardAxis, forward);
     const signedSpeed = chassis.velocity.dot(forward);
     const target = ((input.left ? 1 : 0) - (input.right ? 1 : 0)) * spec.steering / (1 + chassis.velocity.length() * 0.035);
@@ -400,7 +397,7 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     chassis.aabbNeedsUpdate = true;
     let drive = (input.throttle ? 1 : 0) - (input.reverse ? 1 : 0);
     if (input.brake) drive = signedSpeed > 0.8 ? 0 : -1;
-    const braking = input.brake && signedSpeed > 0.8;
+    const braking = hold || input.brake && signedSpeed > 0.8;
     const opposing = !input.brake && drive !== 0 && signedSpeed * drive < -0.6;
     let fuelScale = 1;
     if (competitionFuel !== null) {
@@ -437,8 +434,8 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     };
   }
   function outOfWorld(){const p=chassis.position;return ![p.x,p.y,p.z].every(Number.isFinite)||p.y<-10||Math.abs(p.x)>worldBoundary||Math.abs(p.z)>worldBoundary;}
-  function step(dt: number, input: Controls, gearing: Gearing = 'high', automaticReset=true) {
-    applyControls(dt, input, gearing);
+  function step(dt: number, input: Controls, gearing: Gearing = 'high', automaticReset=true,hold=false) {
+    applyControls(dt, input, gearing,hold);
     world.step(fixedTimeStep, Math.min(dt, 0.05), 4);
     // Cannon's small-angle interpolation can leave a slightly non-unit rotation.
     chassis.interpolatedQuaternion.normalize();
@@ -451,14 +448,22 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     respawn(spawn?:{x:number;y:number;z:number;yaw:number}){reset(spawn);setGhostRemaining(ghostDuration);},
     ghostRemaining:()=>ghostRemaining,
     isWrecked:()=>rollover.wrecked||outOfWorld(),
-    beginCompetitionEconomy(levels: UpgradeLevels = baseUpgrades()) { competitionUpgrades = validateUpgrades(levels); tuning = upgradedParameters(vehicleId, competitionUpgrades); competitionFuel = tuning.capacity; enableEconomyCourse(world, terrainMaterial); },
-    endCompetitionEconomy() { competitionFuel = null; competitionUpgrades = baseUpgrades(); tuning = upgradedParameters(vehicleId, competitionUpgrades); if (!sharedWorld) disableEconomyCourse(world); },
+    beginCompetitionEconomy(levels: UpgradeLevels = baseUpgrades()) { competitionUpgrades = validateUpgrades(levels); tuning = balancedParameters(); competitionFuel = tuning.capacity; enableEconomyCourse(world, terrainMaterial); },
+    endCompetitionEconomy() { competitionFuel = null; competitionUpgrades = baseUpgrades(); tuning = balancedParameters(); if (!sharedWorld) disableEconomyCourse(world); },
     getFuel() { return { fuel: competitionFuel ?? 0, capacity: competitionFuel !== null ? tuning.capacity : fuelRules[vehicleId].capacity, enabled: competitionFuel !== null }; },
     addFuel(amount: number) { if (competitionFuel !== null && Number.isFinite(amount) && amount > 0) competitionFuel = Math.min(tuning.capacity, competitionFuel + amount); },
     getStuntSample(): StuntSample {
       const contacts = world.contacts.filter(c => c.bi === chassis || c.bj === chassis);
+      const wheels=vehicle.wheelInfos.filter(w=>w.isInContact).length;
+      // Bottomed-out tyres can absorb an otherwise clean landing. A genuine
+      // hull strike, wall or opponent contact still invalidates stunt rewards.
+      const hardContact=contacts.some(c=>{
+        const ownShape=chassis.shapes.includes(c.si)?c.si:chassis.shapes.includes(c.sj)?c.sj:undefined;
+        const other=c.bi===chassis?c.bj:c.bi;
+        return wheels===0||ownShape?.material!==tyreStopMaterial||other.type!==Body.STATIC||Math.abs(c.ni.y)<.6;
+      });
       return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularSpeed: chassis.angularVelocity.length(),
-        wheels: vehicle.wheelInfos.filter(w => w.isInContact).length, bodyContact: contacts.length > 0,
+        wheels, bodyContact: hardContact,
         impact: contacts.reduce((peak, c) => Math.max(peak, Math.abs(c.getImpactVelocityAlongNormal())), 0),
         clearance: chassis.position.y - (includeChallenge === 'stunt' ? stuntHeightAt(chassis.position.x, chassis.position.z) : competitionFuel !== null ? economyHeightAt(chassis.position.x, chassis.position.z) : 0) - spec.wheelRadius - suspension.rest };
     },
@@ -470,7 +475,7 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     restoreState(state: VehiclePhysicsState) {
       rollover.reset();setGhostRemaining(state.ghostRemaining??0);
       if (state.transmission) transmission.restore(state.transmission); else transmission.reset();
-      competitionUpgrades = state.competitionFuel !== undefined ? validateUpgrades(state.competitionUpgrades ?? baseUpgrades()) : baseUpgrades(); tuning = upgradedParameters(vehicleId, competitionUpgrades);
+      competitionUpgrades = state.competitionFuel !== undefined ? validateUpgrades(state.competitionUpgrades ?? baseUpgrades()) : baseUpgrades(); tuning = balancedParameters();
       if (state.competitionFuel !== undefined) { competitionFuel = Math.max(0, Math.min(tuning.capacity, state.competitionFuel)); enableEconomyCourse(world, terrainMaterial); }
       else { competitionFuel = null; if (!sharedWorld) disableEconomyCourse(world); }
       chassis.position.set(state.position.x, state.position.y, state.position.z);

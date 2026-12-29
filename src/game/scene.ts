@@ -1,10 +1,10 @@
 import type { ExpoWebGLRenderingContext } from 'expo-gl';
 import * as THREE from 'three';
-import { createJeep } from './jeep';
+import { createVehicleModel } from './vehicle-model';
 import { Controls, createPhysics, emptyControls, worldBoundary, type Gearing } from './physics';
 import { createOrbitCamera, smoothCameraYaw } from './orbit-camera';
 import { terrainHeightAt, terrainHeights, trail } from './terrain';
-import { vehicles, type VehicleId } from './vehicles';
+import { vehicles,defaultVehicleId,sharedVehiclePhysics,type VehicleId } from './vehicles';
 import { fitWheelToTerrain } from './wheel-terrain';
 import type { InputCommand, PlayerSnapshot, Pose, RoomSnapshot, TestLocation } from './network-types';
 import { createRaceTrack } from './race-track-scene';
@@ -42,7 +42,7 @@ import { createAdaptivePostProcessing } from './adaptive-post-processing';
 
 const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{}};
 
-export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: VehicleId = 'jeep') {
+export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: VehicleId = defaultVehicleId) {
   // Native GL has no DOM canvas. Three only needs this small surface adapter.
   const canvas = gl.canvas ?? {
     width: gl.drawingBufferWidth, height: gl.drawingBufferHeight,
@@ -169,7 +169,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   }
   const border = new THREE.Mesh(new THREE.RingGeometry(23, 23.12, 64), new THREE.MeshBasicMaterial({ color: '#e5dfc0', side: THREE.DoubleSide }));
   border.rotation.x = -Math.PI / 2; border.position.y = 0.02; decoration.add(border);
-  let jeep = createJeep(vehicles[initialVehicle], textures); scene.add(jeep.body, ...jeep.wheels);
+  let carModel = createVehicleModel(vehicles[initialVehicle], textures); scene.add(carModel.body, ...carModel.wheels);
   let physics = createPhysics(initialVehicle);
   let visualVehicle = initialVehicle;
   let localLocation:TestLocation='garage';
@@ -178,7 +178,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   let ownRevision = -1;
   const prediction = createPrediction();
   const snapshots: { state: RoomSnapshot; time: number }[] = [];
-  const remoteModels = new Map<string, { model: ReturnType<typeof createJeep>; vehicleId: VehicleId }>();
+  const remoteModels = new Map<string, { model: ReturnType<typeof createVehicleModel>; vehicleId: VehicleId }>();
   const rotationA = new THREE.Quaternion(); const rotationB = new THREE.Quaternion();
   let onlineTelemetry: Pick<PlayerSnapshot, 'speed' | 'longitudinalSpeed' | 'reverse' | 'throttle' | 'gear' | 'shiftGain'> = { speed: 0, reverse: false };
   const target = new THREE.Vector3();
@@ -227,7 +227,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     }));
     geometries.forEach(geometry => geometry.dispose()); materials.forEach(material => material.dispose());
   }
-  function removeModel(model: ReturnType<typeof createJeep>) {
+  function removeModel(model: ReturnType<typeof createVehicleModel>) {
     const objects = [model.body, ...model.wheels]; scene.remove(...objects); disposeObjects(objects);
   }
   function applyCourseWeather(stunt:boolean) {
@@ -261,12 +261,12 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     rotationB.set(to.quaternion.x, to.quaternion.y, to.quaternion.z, to.quaternion.w);
     object.quaternion.copy(rotationA).slerp(rotationB, alpha);
   }
-  function updateModel(model: ReturnType<typeof createJeep>, from: PlayerSnapshot, to: PlayerSnapshot, alpha: number) {
+  function updateModel(model: ReturnType<typeof createVehicleModel>, from: PlayerSnapshot, to: PlayerSnapshot, alpha: number) {
     model.setColor(to.color ?? vehicles[to.vehicleId].color);
     if (from.revision !== to.revision || from.vehicleId !== to.vehicleId) { from = to; alpha = 1; }
     pose(model.body, from.body, to.body, alpha);
     model.setGhostRemaining(THREE.MathUtils.lerp(from.physics?.ghostRemaining??0,to.physics?.ghostRemaining??0,alpha));
-    const spec = vehicles[to.vehicleId];
+    const spec = sharedVehiclePhysics;
     model.wheels.forEach((wheel, i) => {
       if (!from.wheels[i] || !to.wheels[i]) return;
       pose(wheel, from.wheels[i], to.wheels[i], alpha);
@@ -289,26 +289,26 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (to.revision !== player.revision || to.vehicleId !== player.vehicleId) { from = player; to = player; }
       if (player.id === onlineSession) {
         if (visualVehicle !== player.vehicleId) {
-          removeModel(jeep); jeep = createJeep(vehicles[player.vehicleId], textures); visualVehicle = player.vehicleId;
-          scene.add(jeep.body, ...jeep.wheels);
+          removeModel(carModel); carModel = createVehicleModel(vehicles[player.vehicleId], textures); visualVehicle = player.vehicleId;
+          scene.add(carModel.body, ...carModel.wheels);
         }
         if (ownRevision !== player.revision) { snapCamera = true; ownRevision = player.revision; }
-        jeep.body.visible = true; jeep.wheels.forEach(wheel => { wheel.visible = true; });
+        carModel.body.visible = true; carModel.wheels.forEach(wheel => { wheel.visible = true; });
         const predicted = prediction.pose();
         if (predicted) {
           const { car, offset } = predicted;
-          jeep.setColor(player.color ?? vehicles[player.vehicleId].color);
-          jeep.body.position.set(car.chassis.position.x + offset.x, car.chassis.position.y + offset.y, car.chassis.position.z + offset.z);
-          jeep.body.quaternion.set(car.chassis.quaternion.x, car.chassis.quaternion.y, car.chassis.quaternion.z, car.chassis.quaternion.w);
+          carModel.setColor(player.color ?? vehicles[player.vehicleId].color);
+          carModel.body.position.set(car.chassis.position.x + offset.x, car.chassis.position.y + offset.y, car.chassis.position.z + offset.z);
+          carModel.body.quaternion.set(car.chassis.quaternion.x, car.chassis.quaternion.y, car.chassis.quaternion.z, car.chassis.quaternion.w);
           const transforms = car.getWheelTransforms(false);
-          jeep.wheels.forEach((wheel, i) => {
+          carModel.wheels.forEach((wheel, i) => {
             const t = transforms[i]; wheel.position.set(t.position.x + offset.x, t.position.y + offset.y, t.position.z + offset.z);
             wheel.quaternion.set(t.quaternion.x, t.quaternion.y, t.quaternion.z, t.quaternion.w);
           });
-          jeep.setGhostRemaining(car.ghostRemaining());frameInfo.ghostRemaining=car.ghostRemaining();
+          carModel.setGhostRemaining(car.ghostRemaining());frameInfo.ghostRemaining=car.ghostRemaining();
           onlineTelemetry = predicted.telemetry;
         } else {
-          updateModel(jeep, from, to, alpha);frameInfo.ghostRemaining=player.physics?.ghostRemaining??0;
+          updateModel(carModel, from, to, alpha);frameInfo.ghostRemaining=player.physics?.ghostRemaining??0;
           onlineTelemetry = { speed: player.speed, longitudinalSpeed: player.longitudinalSpeed, reverse: player.reverse, throttle: player.throttle, gear: player.gear, shiftGain: player.shiftGain };
         }
         if (player.controlsEnabled === false) onlineTelemetry.throttle = false;
@@ -316,7 +316,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         let entry = remoteModels.get(player.id);
         if (entry && entry.vehicleId !== player.vehicleId) { removeModel(entry.model); remoteModels.delete(player.id); entry = undefined; }
         if (!entry) {
-          entry = { model: createJeep(vehicles[player.vehicleId], textures), vehicleId: player.vehicleId };
+          entry = { model: createVehicleModel(vehicles[player.vehicleId], textures), vehicleId: player.vehicleId };
           remoteModels.set(player.id, entry); scene.add(entry.model.body, ...entry.model.wheels);
         }
         updateModel(entry.model, from, to, alpha);
@@ -337,34 +337,34 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       physics.beginGhost();
     }
     frameInfo.challenge=challenge.status();frameInfo.ghostRemaining=physics.ghostRemaining();
-    jeep.setGhostRemaining(physics.ghostRemaining());surfaceParticles.clear();snapCamera=true;
+    carModel.setGhostRemaining(physics.ghostRemaining());surfaceParticles.clear();snapCamera=true;
     return true;
   }
   function frame(dt: number, controls: Controls, gearing: Gearing = 'high', draw = true, frameInterval=dt) {
     const networkInputs: InputCommand[] = onlineSession ? prediction.advance(dt, controls, gearing) : noInputs;
-    if (!onlineSession) jeep.setColor(preferredColor ?? vehicles[visualVehicle].color);
+    if (!onlineSession) carModel.setColor(preferredColor ?? vehicles[visualVehicle].color);
     const run = frameInfo.challenge;
     const blocked = run.phase === 'countdown' || run.phase === 'finished';
-    let telemetry = onlineSession ? renderOnline() : physics.step(dt, blocked ? blockedControls : controls, gearing,false);
+    let telemetry = onlineSession ? renderOnline() : physics.step(dt, blocked ? blockedControls : controls, gearing,false,blocked);
     if(!onlineSession){
       if(!blocked&&physics.isWrecked()&&recoverLocal())telemetry=physics.getTelemetry();
-      frameInfo.ghostRemaining=physics.ghostRemaining();jeep.setGhostRemaining(frameInfo.ghostRemaining);
+      frameInfo.ghostRemaining=physics.ghostRemaining();carModel.setGhostRemaining(frameInfo.ghostRemaining);
     }
-    jeep.setBrakeLights(!blocked && controls.brake);
+    carModel.setBrakeLights(!blocked && controls.brake);
     const level = challengeScene ? challenge.step(Math.min(dt, .05), physics.chassis.position) : run;
     challengeScene?.update(level.passed);
     if (!onlineSession) {
     const { chassis } = physics;
-    jeep.body.position.copy(chassis.interpolatedPosition);
-    jeep.body.quaternion.copy(chassis.interpolatedQuaternion);
+    carModel.body.position.copy(chassis.interpolatedPosition);
+    carModel.body.quaternion.copy(chassis.interpolatedQuaternion);
     const wheelTransforms = physics.getWheelTransforms();
-    jeep.wheels.forEach((wheel, i) => {
+    carModel.wheels.forEach((wheel, i) => {
       const transform = wheelTransforms[i];
       wheel.position.copy(transform.position); wheel.quaternion.copy(transform.quaternion);
     });
     }
     if (challengeScene && level.courseId === 'stunt' && !onlineSession) {
-      sprayRight.set(1,0,0).applyQuaternion(jeep.body.quaternion);
+      sprayRight.set(1,0,0).applyQuaternion(carModel.body.quaternion);
       surfaceParticles.update(dt,physics.vehicle.wheelInfos,physics.chassis.velocity,sprayRight,level.phase === 'running');
     }
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
@@ -373,12 +373,12 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       resolution.pause();shadowQuality.pause();adaptiveLOD.pause();postQuality.pause();resizeWorld({width,height});
     }
     const portrait = width < height;
-    const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challenge.status().courseId === 'challenge' && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
+    const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challenge.status().courseId === 'challenge' && challengeInTunnel(carModel.body.position.x, carModel.body.position.z);
     if (cameraMode === 2) {
       const position = orbit.offset(portrait ? 17 : 13);
       offset.set(position.x, position.y, position.z);
     } else {
-      cameraEuler.setFromQuaternion(jeep.body.quaternion, 'YXZ');
+      cameraEuler.setFromQuaternion(carModel.body.quaternion, 'YXZ');
       cameraHeading = snapCamera
         ? cameraEuler.y
         : smoothCameraYaw(cameraHeading, cameraEuler.y, dt, cameraMode === 0 ? 1.8 : 2.2);
@@ -387,8 +387,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (portrait) offset.multiplyScalar(1.25);
       offset.applyAxisAngle(cameraUp, cameraHeading);
     }
-    desired.copy(jeep.body.position).add(offset);
-    desired.y = Math.max(desired.y, jeep.body.position.y + (cameraMode === 2 ? 1.5 : 3));
+    desired.copy(carModel.body.position).add(offset);
+    desired.y = Math.max(desired.y, carModel.body.position.y + (cameraMode === 2 ? 1.5 : 3));
     // Lift both the desired and smoothed camera positions above the actual mesh.
     liftAboveTerrain(desired);
     camera.position.lerp(desired, snapCamera ? 1 : 1 - Math.exp(-dt * 4));
@@ -397,7 +397,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, challengeTunnel.x - 3.2, challengeTunnel.x + 3.2);
     }
     liftAboveTerrain(camera.position);
-    target.copy(jeep.body.position); target.y += cameraMode === 2 || tunnelCamera ? .5 : 1.75;
+    target.copy(carModel.body.position); target.y += cameraMode === 2 || tunnelCamera ? .5 : 1.75;
     if (cameraMode !== 2) {
       cameraForward.set(0, 0, -1).applyAxisAngle(cameraUp, cameraHeading);
       // Aim further up the driving line so the new landscape and upcoming turns are visible.
@@ -421,14 +421,14 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       }else postQuality.pause();
       refreshChallengeSectors?.();
       atmosphere.advance(dt);
-      reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt);
+      reflections.update(carModel.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt);
       const occlusion=challengeOcclusion??baseOcclusion;
       const atlas=challengeScene?(challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;
       try {
         occlusion.apply(camera);
         renderAdaptiveFrame(renderer,{width,height},scale,resizeWorld,
           ()=>bloom.render(scene,camera,atlas),
-          upscale=>motionBlur.render(camera,jeep.body,blocked?0:telemetry.speed,dt,cameraCut,upscale),
+          upscale=>motionBlur.render(camera,carModel.body,blocked?0:telemetry.speed,dt,cameraCut,upscale),
           ()=>resolution.disable());
       } finally { occlusion.restore(); }
       gl.endFrameEXP();
@@ -467,12 +467,12 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     suspendPrediction() { prediction.suspend(); },
     setVehicle(id: VehicleId, location: TestLocation) {
       frameInfo.challenge = challenge.cancel(); releaseChallenge();
-      const oldObjects = [jeep.body, ...jeep.wheels];
+      const oldObjects = [carModel.body, ...carModel.wheels];
       scene.remove(...oldObjects); disposeObjects(oldObjects);
       physics.dispose();
-      jeep = createJeep(vehicles[id], textures); physics = createPhysics(id);
+      carModel = createVehicleModel(vehicles[id], textures); physics = createPhysics(id);
       visualVehicle = id;localLocation=location;frameInfo.ghostRemaining=0;
-      scene.add(jeep.body, ...jeep.wheels);
+      scene.add(carModel.body, ...carModel.wheels);
       if (location === 'trail') physics.startTrail();
       if (location === 'race') physics.startRace();
       snapCamera = true; orbit.cancel();
@@ -494,7 +494,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (challengeScene) { frameInfo.challenge = challenge.cancel(); releaseChallenge(); }
       if (onlineSession !== sessionId) {
         onlineSession = sessionId; ownRevision = -1; snapshots.length = 0;
-        jeep.body.visible = false; jeep.wheels.forEach(wheel => { wheel.visible = false; });
+        carModel.body.visible = false; carModel.wheels.forEach(wheel => { wheel.visible = false; });
         snapCamera = true;
       }
       if (snapshots.length && snapshot.tick <= snapshots[snapshots.length - 1].state.tick) return;

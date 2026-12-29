@@ -25,7 +25,7 @@ export default function ChallengeMenu({ visible, courseId = 'challenge', selecte
             <View style={styles.row}><View style={[styles.swatch, { backgroundColor: spec.color }]} /><Text style={styles.category}>{spec.category}</Text><Text style={styles.indicator}>{selected === spec.id ? '●' : '○'}</Text></View>
             <Image accessible={false} source={vehiclePreviews[spec.id]} resizeMode="contain" style={styles.thumbnail} />
             <Text style={styles.name}>{spec.name}</Text>
-            <Text style={styles.description}>{Math.round(spec.high.forwardLimit * 3.6)} km/h · {spec.id === 'gt3' ? 'Baixo: doseia a velocidade nas rampas.' : spec.id === 'crawler' ? 'Mais altura; cuidado nas curvas.' : spec.id === 'rally' ? 'Rápido e baixo; trava nas lombas.' : 'Equilíbrio entre ritmo e obstáculos.'}</Text>
+            <Text style={styles.description}>{spec.category} · desempenho igual</Text>
             <Text style={styles.best}>{bestByVehicle[spec.id] === undefined ? 'Ainda sem tempo nesta sessão' : `Melhor: ${formatRaceTime(bestByVehicle[spec.id]!)}`}</Text>
           </Pressable>)}
         </View>

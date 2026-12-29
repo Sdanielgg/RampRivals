@@ -1,7 +1,7 @@
 import { Body, Box, Vec3 } from 'cannon-es';
 import { createPhysics, emptyControls, type Controls, type Gearing } from './physics';
 import { createChassisShape } from './chassis-shape';
-import { vehicles } from './vehicles';
+import { sharedVehiclePhysics } from './vehicles';
 import type { InputCommand, PlayerSnapshot, RoomSnapshot } from './network-types';
 import { networkTiming } from './network-config';
 import { vehicleCollisionGroup, vehicleCollisionMask } from './respawn-rules';
@@ -25,7 +25,7 @@ export function createPrediction() {
       let proxy = proxies.get(player.id);
       if (proxy && proxy.vehicleId !== player.vehicleId) { car.world.removeBody(proxy.body); proxies.delete(player.id); proxy = undefined; }
       if (!proxy) {
-        const spec = vehicles[player.vehicleId];
+        const spec = sharedVehiclePhysics;
         const body = new Body({ mass: 0, type: Body.KINEMATIC, collisionFilterGroup:vehicleCollisionGroup }); body.addShape(createChassisShape(spec));
         body.addShape(new Box(new Vec3(0.72 * spec.widthScale, 0.45 * spec.heightScale, 0.9 * spec.lengthScale)), new Vec3(0, 0.75 * spec.heightScale, 0.4 * spec.lengthScale));
         proxy = { body, vehicleId: player.vehicleId }; proxies.set(player.id, proxy); car.world.addBody(body);
@@ -51,7 +51,7 @@ export function createPrediction() {
       if (pending.length > networkTiming.predictionHistory) pending = [];
       car.restoreState(self.physics); synchronizeProxies(snapshot, self);
       enabled = self.controlsEnabled !== false;
-      for (const command of pending) { car.applyControls(dt, enabled ? command.controls : { ...emptyControls(), brake: true }, command.gearing); car.world.step(dt); }
+      for (const command of pending) { car.applyControls(dt,command.controls,command.gearing,!enabled); car.world.step(dt); }
       const correction = old.vsub(car.chassis.position);
       if (reset || correction.length() > networkTiming.snapDistance) offset.setZero();
       else offset.vadd(correction, offset);
@@ -67,7 +67,7 @@ export function createPrediction() {
         accumulator -= dt;
         const command = { seq: nextSequence++, controls: { ...(enabled ? controls : { ...emptyControls(), brake: true }) }, gearing };
         pending.push(command); commands.push(command);
-        car.applyControls(dt, command.controls, gearing); car.world.step(dt);
+        car.applyControls(dt, command.controls, gearing,!enabled); car.world.step(dt);
       }
       if (pending.length > networkTiming.predictionHistory) { pending = []; ready = false; }
       offset.scale(Math.exp(-seconds / networkTiming.correctionSeconds), offset);

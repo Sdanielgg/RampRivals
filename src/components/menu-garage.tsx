@@ -2,18 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'reac
 import { Animated, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MenuUI as ui } from '@/constants/game-ui';
-import { vehicleList, type VehicleId } from '@/game/vehicles';
-import { upgradeEffect, upgradeKinds, upgradeRules, type UpgradeLevels } from '@/game/upgrades';
+import { vehicleList, sharedVehiclePhysics, groundClearance, type VehicleId } from '@/game/vehicles';
 
 export const vehiclePreviews = {
-  jeep: require('../../assets/menu/jeep.png'),
   crawler: require('../../assets/menu/crawler.png'),
   rally: require('../../assets/menu/rally.png'),
-  gt3: require('../../assets/menu/gt3.png'),
 };
 
-export default function MenuGarage({ car, balance, levels, onChange, onClose }: {
-  car: VehicleId; balance: number | null; levels?: UpgradeLevels; onChange: (car: VehicleId) => void; onClose: () => void;
+export default function MenuGarage({ car, balance, onChange, onClose }: {
+  car: VehicleId; balance: number | null; onChange: (car: VehicleId) => void; onClose: () => void;
 }) {
   const [width, setWidth] = useState(0);
   const [offset] = useState(() => new Animated.Value(0));
@@ -71,7 +68,7 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
             <Pressable accessibilityRole="button" accessibilityLabel="Carro anterior" onPress={() => settle(-1)} style={styles.arrow}><Text style={styles.glyph}>‹</Text></Pressable>
             <View style={styles.caption}>
               <Text accessibilityLiveRegion="polite" style={styles.name}>{vehicleAt(0).name}</Text>
-              <Text style={styles.swipeHint}>{vehicleAt(0).category} · {Math.round(vehicleAt(0).high.forwardLimit * 3.6)} km/h</Text><Text style={styles.swipeHint}>Arrasta para mudar · {index + 1}/{vehicleList.length}</Text>
+              <Text style={styles.swipeHint}>{vehicleAt(0).category} · apenas visual</Text><Text style={styles.swipeHint}>Arrasta para mudar · {index + 1}/{vehicleList.length}</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Carro seguinte" onPress={() => settle(1)} style={styles.arrow}><Text style={styles.glyph}>›</Text></Pressable>
           </View>
@@ -82,34 +79,17 @@ export default function MenuGarage({ car, balance, levels, onChange, onClose }: 
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.upgradesHeader}>
-            <Text accessibilityRole="header" style={styles.upgradesTitle}>MELHORIAS</Text>
-            <Text style={styles.sectionHint}>3 níveis por melhoria</Text>
+            <Text accessibilityRole="header" style={styles.upgradesTitle}>DESEMPENHO</Text>
+            <Text style={styles.sectionHint}>Igual para todos</Text>
           </View>
-          {upgradeKinds.map(kind => {
-            const level = levels?.[kind] ?? 0;
-            const maximum = level >= upgradeRules[kind].prices.length;
-            const nextPrice = maximum ? null : upgradeRules[kind].prices[level];
-            return <View key={kind} style={styles.upgrade}>
-              <View style={styles.upgradeHeading}>
-                <Text style={styles.upgradeName}>{upgradeRules[kind].name}</Text>
-                <Text style={styles.levelText}>{level} / 3</Text>
-              </View>
-              <View style={styles.levelBar} accessibilityLabel={`Nível ${level} de 3 ${upgradeRules[kind].name}`}>
-                {upgradeRules[kind].prices.map((_, segment) => <View
-                  key={segment}
-                  style={[styles.levelSegment, segment >= level && styles.levelSegmentEmpty]}
-                />)}
-              </View>
-              <View style={styles.nextLevelRow}>
-                <View style={styles.nextLevelCopy}>
-                  <Text style={styles.nextLevelLabel}>{maximum ? 'ESTADO ATUAL' : 'PRÓXIMO NÍVEL'}</Text>
-                  <Text style={styles.effect}>{maximum ? upgradeEffect(car, kind, level) : upgradeEffect(car, kind, level + 1)}</Text>
-                </View>
-                {nextPrice !== null && <Text style={styles.price}>{nextPrice} moedas</Text>}
-              </View>
-            </View>;
-          })}
-          <Text style={styles.help}>{vehicleAt(0).benefit}</Text><Text style={styles.help}>{vehicleAt(0).tradeoff}</Text><Text style={styles.help}>As melhorias são compradas na garagem das competições online e aplicam-se à próxima ronda.</Text>
+          {[
+            ['Peso', sharedVehiclePhysics.mass+' kg'],
+            ['Limite de velocidade', Math.round(sharedVehiclePhysics.high.forwardLimit*3.6)+' km/h'],
+            ['Altura ao solo', '~ '+Math.round(groundClearance()*100)+' cm'],
+            ['Suspensão', Math.round(sharedVehiclePhysics.suspensionTravel*100)+' cm de curso'],
+          ].map(([label,value])=><View key={label} style={styles.upgrade}><Text style={styles.upgradeName}>{label}</Text><Text style={styles.effect}>{value}</Text></View>)}
+          <Text style={styles.help}>{vehicleAt(0).benefit}</Text>
+          <Text style={styles.help}>A escolha do veículo é apenas visual. O saldo fica guardado para personalizações futuras.</Text>
         </ScrollView>
       </View>
     </SafeAreaView>

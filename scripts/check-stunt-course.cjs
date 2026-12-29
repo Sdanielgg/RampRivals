@@ -38,7 +38,7 @@ for(const feature of stuntFeatures){
  }
 }
 const run=createChallengeRun({},'stunt');
-run.start('jeep');run.step(3,stuntSpawn);
+run.start('rally');run.step(3,stuntSpawn);
 function cross(gate,reverse=false,lateral=0){
  const pos=d=>({x:gate.x+gate.dx*(reverse?-d:d)+gate.nx*lateral,z:gate.z+gate.dz*(reverse?-d:d)+gate.nz*lateral,y:stuntHeightAt(gate.x,gate.z)+1});
  run.step(1/60,pos(-2));return run.step(1/60,pos(2));
@@ -79,7 +79,7 @@ for(const spec of vehicleList){
     car.dispose();
   }
 }
-const steeringCar=createPhysics('jeep',undefined,'stunt');
+const steeringCar=createPhysics('rally',undefined,'stunt');
 steeringCar.reset({x:450,y:1.5,z:135,yaw:0});
 for(let i=0;i<120;i++)steeringCar.step(1/60,{...emptyControls(),brake:true});
 for(let i=0;i<75;i++)steeringCar.step(1/60,{...emptyControls(),throttle:true,left:true});
@@ -110,11 +110,11 @@ for(const spec of vehicleList){
  assert(maxClearance>.8,spec.id+' has clearance to rotate in the air');
  car.dispose();
 }
-console.log('All four vehicles can launch from the first ramp.');
+console.log('Both vehicles can launch from the first ramp.');
 
 // Exercise the real airborne pitch controls, then counter-rotate to land upright.
 for(const direction of [1,-1]){
-const flipCar=createPhysics('gt3',undefined,'stunt');
+const flipCar=createPhysics('crawler',undefined,'stunt');
 flipCar.reset({x:launch.origin.x,z:launch.origin.z+55,y:1.5,yaw:0});
 for(let i=0;i<120;i++)flipCar.step(1/60,{...emptyControls(),brake:true});
 let airborne=false, landed=false, angle=0, targetAngle=2*Math.PI, maxAngle=0;
@@ -153,7 +153,7 @@ console.log('Physical flip and landing checks passed.');
 
 if(process.argv.includes('--lap')){
  const { stuntSamples }=load('stunt-course');
- const car=createPhysics('jeep',undefined,'stunt');car.reset(stuntSpawn);
+ const car=createPhysics('rally',undefined,'stunt');car.reset(stuntSpawn);
  for(let i=0;i<180;i++)car.step(1/60,{...emptyControls(),brake:true});
  const trial=createChallengeRun({},'stunt');trial.start();trial.step(3,car.chassis.position);
  let cursor=0,lastPassed=0;

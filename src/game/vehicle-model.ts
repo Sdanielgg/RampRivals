@@ -1,13 +1,12 @@
 import * as THREE from 'three';
-import { vehicles, type VehicleSpec } from './vehicles';
-import { addGT3Body, createGT3Wheel } from './gt3-model';
+import { vehicles, defaultVehicleId, type VehicleSpec } from './vehicles';
 import { addTrailBody, batchModel, createTrailWheel } from './trail-models';
 import { RallyLook } from './visual-theme';
 import { textureVehicle, type ProceduralTextures } from './procedural-textures';
 import { attachVehicleLighting, emissiveMaterial } from './emissive';
 import { createGhostVisual } from './ghost-visual';
 
-export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: ProceduralTextures) {
+export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId], textures?: ProceduralTextures) {
   const body = new THREE.Group();
   body.name = spec.name;
   const paint = new THREE.MeshStandardMaterial({ name: 'paint', color: spec.color, roughness: .58, metalness: .12, flatShading: true });
@@ -20,16 +19,15 @@ export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: Procedu
   const marker = emissiveMaterial('#cf4836', .32, 'marker');
   const materials = { paint, dark, metal, glass, lamp, red, marker };
   let appliedColor = spec.color;
-  if (spec.id === 'gt3') addGT3Body(body, materials, spec);
-  else addTrailBody(body, materials, spec);
+  addTrailBody(body, materials, spec);
   function wheel() {
-    return spec.id === 'gt3' ? createGT3Wheel(spec, rubber, metal) : createTrailWheel(spec, { ...materials, dark: rubber });
+    return createTrailWheel(spec, { ...materials, dark: rubber });
   }
-  if (spec.id === 'jeep' || spec.id === 'crawler') {
+  if (spec.id === 'crawler') {
     const spare = wheel(); spare.rotation.y = Math.PI / 2; spare.position.set(0, 0.78, 1.83); body.add(spare);
   }
-  if (spec.id !== 'gt3') batchModel(body);
-  body.scale.set(spec.widthScale, spec.heightScale, spec.lengthScale);
+  batchModel(body);
+  body.scale.set(spec.widthScale, spec.visualHeightScale, spec.lengthScale);
   // Independent suspension transforms can share one set of wheel geometries.
   const firstWheel = wheel();
   if (textures) { textureVehicle(body, textures); textureVehicle(firstWheel, textures); }

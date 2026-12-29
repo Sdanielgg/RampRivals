@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/auth/auth-provider';
 import type { CompetitionResult } from '@/auth/profile';
-import { vehicles, type VehicleId } from '@/game/vehicles';
+import { vehicles,defaultVehicleId,vehicleName,type VehicleId } from '@/game/vehicles';
 import MenuGarage, { vehiclePreviews } from '@/components/menu-garage';
 import { useGameSettings } from '@/hooks/use-game-settings';
 import { MenuUI as ui } from '@/constants/game-ui';
@@ -39,7 +39,7 @@ function Button({ title, onPress, primary, selected, disabled, detail }: {
 export default function MainMenu() {
   const auth=useAuth();
   const {settings,loaded,saved,updateSettings}=useGameSettings();
-  const [car,setCar]=useState<VehicleId>('jeep');
+  const [car,setCar]=useState<VehicleId>(defaultVehicleId);
   const [course,setCourse]=useState<keyof typeof courses>('race');
   const [panel,setPanel]=useState<keyof typeof panels|null>(null);
   const [address,setAddress]=useState(process.env.EXPO_PUBLIC_MULTIPLAYER_URL || 'https://serrarunner.onrender.com');
@@ -174,7 +174,7 @@ export default function MainMenu() {
                 <Text style={s.detail}>Resultados pessoais recentes, por ordem de tempo.</Text>
                 {times.map((r, i) => <View key={r.id} style={s.result}>
                   <Text style={s.rank}>{String(i + 1).padStart(2, '0')}</Text>
-                  <View style={s.buttonCopy}><Text style={s.buttonText}>{vehicles[r.vehicle_id as VehicleId]?.name ?? r.vehicle_id}</Text><Text style={s.detail}>{r.course_id}</Text></View>
+                  <View style={s.buttonCopy}><Text style={s.buttonText}>{vehicleName(r.vehicle_id)}</Text><Text style={s.detail}>{r.course_id}</Text></View>
                   <Text style={s.time}>{(r.elapsed_ms / 1000).toFixed(2)} s</Text>
                 </View>)}
                 {!times.length && <Text style={s.notice}>{message || 'Ainda não terminaste uma corrida online.'}</Text>}

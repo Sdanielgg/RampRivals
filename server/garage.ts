@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { baseUpgrades, nextUpgradeEffect, upgradeKinds, upgradeRules, type GarageSnapshot, type UpgradeKind } from '../src/game/upgrades';
+import { baseUpgrades, performanceUpgradesEnabled, nextUpgradeEffect, upgradeKinds, upgradeRules, type GarageSnapshot, type UpgradeKind } from '../src/game/upgrades';
 import type { VehicleId } from '../src/game/vehicles';
 import { PurchaseRejected, type GameServices, type Purchase } from './supabase';
 
-export function createGarage(matchId: string, userId: string, vehicleId: VehicleId, services: GameServices, onBalance: (value: number) => void) {
+export function createGarage(matchId: string, userId: string, vehicleId: VehicleId, services: GameServices, onBalance: (value: number) => void, allowPurchases=performanceUpgradesEnabled) {
   let state: GarageSnapshot = { vehicleId, balance: null, levels: baseUpgrades(), offers: [], status: 'loading', message: '' };
   let pending: Purchase | null = null; let busy = false;
   const completed = new Set<string>();
-  function offers() { state.offers = upgradeKinds.map(kind => ({ kind, operationId: randomUUID(), level: state.levels[kind], price: upgradeRules[kind].prices[state.levels[kind]] ?? null, nextEffect: nextUpgradeEffect(vehicleId, kind, state.levels) })); }
+  function offers() { if(!allowPurchases){state.offers=[];return;} state.offers = upgradeKinds.map(kind => ({ kind, operationId: randomUUID(), level: state.levels[kind], price: upgradeRules[kind].prices[state.levels[kind]] ?? null, nextEffect: nextUpgradeEffect(vehicleId, kind, state.levels) })); }
   return {
     snapshot: () => ({ ...state, levels: { ...state.levels }, offers: state.offers.map(o => ({ ...o })), pendingOperation: pending?.operation_id }),
     blocked: () => busy || pending !== null || state.status !== 'ready',
@@ -20,6 +20,7 @@ export function createGarage(matchId: string, userId: string, vehicleId: Vehicle
       finally { busy = false; }
     },
     async buy(operationId: string, kind: UpgradeKind) {
+      if(!allowPurchases)throw new Error('As melhorias de desempenho estão suspensas: todos os carros têm a mesma física.');
       if (completed.has(operationId)) return;
       if (busy) {
         if (pending?.operation_id === operationId && pending.upgrade_type === kind) return;

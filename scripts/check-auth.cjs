@@ -61,7 +61,7 @@ async function run() {
   invalidRun.step(1 / 60, { x: finish.x + finish.dx * 2, y: 1, z: finish.z + finish.dz * 2 });
   assert.equal(invalidRun.status().passed, 0, 'Teleporting across a gate is rejected');
   invalidRun.cancel(); assert.equal(invalidRun.status().phase, 'cancelled');
-  for (const id of ['jeep', 'crawler', 'rally', 'gt3']) {
+  for (const id of ['rally', 'crawler']) {
     const car = createPhysics(id); car.startRace();
     const race = createCompetitionRun(); race.start(car.chassis.position);
     for (let i = 0; i < competitionRules.countdownSeconds * 60; i++) { car.step(1 / 60, { ...emptyControls(), brake: true }); race.step(1 / 60, car.chassis.position); }
@@ -78,6 +78,6 @@ async function run() {
     assert(completed, `${id} completes the server-timed circuit`); assert(race.status().elapsedMs > 30000); assert.equal(race.status().passed, competitionGates.length);
     car.dispose();
   }
-  console.log('Competition checks passed: countdown, ordered gates, anti-teleport, cancellation and physical completion with all four vehicles.');
+  console.log('Competition checks passed: countdown, ordered gates, anti-teleport, cancellation and physical completion with both vehicles.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

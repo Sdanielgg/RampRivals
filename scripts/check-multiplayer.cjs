@@ -21,7 +21,7 @@ async function run() {
   assert.throws(() => serverAddress('http://serra.example'), /https/);
   assert.throws(() => serverAddress('https://user:pass@example.com'), /endereço/);
   const sharedWorld = createPhysicsWorld();
-  const carA = createPhysics('jeep', sharedWorld); const carB = createPhysics('crawler', sharedWorld);
+  const carA = createPhysics('rally', sharedWorld); const carB = createPhysics('crawler', sharedWorld);
   carA.reset({ x: 0, y: 1.4, z: 0, yaw: 0 }); carB.reset({ x: 0.5, y: 1.4, z: 0, yaw: 0 });
   for (let i = 0; i < 120; i++) {
     carA.applyControls(1 / 60, emptyControls()); carB.applyControls(1 / 60, emptyControls()); sharedWorld.step(1 / 60);
@@ -38,7 +38,7 @@ async function run() {
     await game.listen(0, '127.0.0.1');
     const address = `http://127.0.0.1:${http.address().port}`;
     const client = new Client(address);
-    const options = { version: NETWORK_VERSION, name: 'Spoofed name', userId: 'spoofed-user-id', accessToken: fixture.tokenFor('Ana'), vehicleId: 'jeep' };
+    const options = { version: NETWORK_VERSION, name: 'Spoofed name', userId: 'spoofed-user-id', accessToken: fixture.tokenFor('Ana'), vehicleId: 'rally' };
     await assert.rejects(client.create(ROOM_NAME, { ...options, accessToken: undefined }), /sessão/i);
     await assert.rejects(client.create(ROOM_NAME, { ...options, accessToken: 'invalid.token.value' }), /inválida|sessão/i);
     const first = await client.create(ROOM_NAME, options); rooms.push(first);
@@ -47,7 +47,7 @@ async function run() {
     first.onMessage('pong', () => {});
     first.onMessage('competition', () => {});
     assert.match(first.roomId, /^[A-F0-9]{8}$/, 'Invite code has eight characters');
-    for (const [name, vehicleId] of [['Bruno', 'crawler'], ['Carla', 'rally'], ['Diogo', 'gt3']]) {
+    for (const [name, vehicleId] of [['Bruno', 'crawler'], ['Carla', 'rally'], ['Diogo', 'crawler']]) {
       const room = await client.joinById(first.roomId, { ...options, name, vehicleId, accessToken: fixture.tokenFor(name) }); rooms.push(room);
       room.onMessage('snapshot', () => {});
       room.onMessage('competition', () => {});
@@ -59,7 +59,7 @@ async function run() {
     assert.equal(authenticated.name, 'Ana', 'The server takes the name from the protected profile query');
     assert.equal(authenticated.color, '#123abc');
     assert(!JSON.stringify(latest).includes(options.accessToken), 'Snapshots never expose tokens');
-    assert.deepEqual(new Set(latest.players.map(player => player.vehicleId)), new Set(['jeep', 'crawler', 'rally', 'gt3']));
+    assert.deepEqual(new Set(latest.players.map(player => player.vehicleId)), new Set(['rally', 'crawler']));
     const gridRevisions = new Map(latest.players.map(player => [player.id, player.revision]));
     for (const room of rooms) room.send('reset', 'race');
     await waitFor(() => latest.players.every(player => player.revision > gridRevisions.get(player.id) && player.body.position.x > 60 && player.body.position.x < 80), 'four players reach the race grid');
@@ -144,10 +144,10 @@ async function run() {
     await waitFor(() => !latest.players.find(player => player.id === session)?.horn, 'disconnect releases a held horn');
     await waitFor(() => status.phase === 'online' && status.room.sessionId === session && status.room.players.length === 4, 'automatic reconnect preserves the player', 10000);
     assert.equal(networkSnapshot.players.find(player => player.id === session)?.horn, false, 'Reconnection does not leave a horn stuck on');
-    controller.selectVehicle('gt3', 'race');
-    await waitFor(() => networkSnapshot.players.find(player => player.id === session)?.vehicleId === 'gt3', 'app client can select the GT3');
-    const gt3 = networkSnapshot.players.find(player => player.id === session);
-    assert(gt3.body.position.x > 60 && gt3.gearing === 'high', 'GT3 spawns on the circuit in High');
+    controller.selectVehicle('rally', 'race');
+    await waitFor(() => networkSnapshot.players.find(player => player.id === session)?.vehicleId === 'rally', 'app client can select the Rally');
+    const selectedCar = networkSnapshot.players.find(player => player.id === session);
+    assert(selectedCar.body.position.x > 60 && selectedCar.gearing === 'high', 'Rally spawns on the circuit in High');
     controller.leave();
     await waitFor(() => latest.players.length === 3, 'app client leaves cleanly');
     assert.equal(status.phase, 'offline');

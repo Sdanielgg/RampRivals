@@ -1,5 +1,8 @@
 # Ramp Rivals — Economia da competição
 
+> Atualização: protocolo 13. Vale Rally e Rocha Crawler são as únicas carroçarias ativas e usam a mesma física, depósito, consumo e controlo aéreo. As compras de desempenho estão suspensas, sem apagar saldos ou níveis históricos. O fluxo de compras abaixo documenta a implementação histórica.
+
+
 ## Âmbito e comandos
 
 A economia aplica-se apenas às rondas multiplayer autenticadas. A condução livre, o treino cronometrado anterior e o Desafio da Serra continuam sem combustível limitado ou recompensas. O desafio conserva os seus 30 checkpoints, tempos por veículo e renascimento sem penalização de tempo.

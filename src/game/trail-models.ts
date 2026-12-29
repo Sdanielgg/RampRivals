@@ -84,8 +84,8 @@ function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
   const scaleX = (spec.track + spec.wheelWidth * .48) / spec.widthScale;
   const widthAt = (z: number) => sample(sections, z, 1) * scaleX;
   const topAt = (z: number, u: number) => THREE.MathUtils.lerp(sample(sections, z, 3), sample(sections, z, 2), Math.abs(u) ** 1.6);
-  const wheelY = -(spec.suspensionRest - 9.81 / (4 * spec.suspensionStiffness)) / spec.heightScale;
-  const archY = (spec.wheelRadius + .045) / spec.heightScale;
+  const wheelY = -(spec.suspensionRest - 9.81 / (4 * spec.suspensionStiffness)) / spec.visualHeightScale;
+  const archY = (spec.wheelRadius + .045) / spec.visualHeightScale;
   const archZ = (spec.wheelRadius + .055) / spec.lengthScale;
   function lower(z: number) {
     let y = -.13;
@@ -178,7 +178,6 @@ function addRallyBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
 }
 
 export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec) {
-  const crawler = spec.id === 'crawler';
   m.paint.flatShading = true; m.paint.roughness = .58; m.paint.metalness = .12;
   m.glass.color.set(RallyLook.glass); m.glass.roughness = .28;
   m.glass.side = THREE.DoubleSide; m.paint.side = THREE.DoubleSide;
@@ -191,8 +190,8 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
   // Narrow cabin, wide shoulders and actual wheel cut-outs, sized to the physics axles.
   const width = (spec.track + spec.wheelWidth * .43) / spec.widthScale;
   const shoulder = .59;
-  const wheelY = -(spec.suspensionRest - 9.81 / (4 * spec.suspensionStiffness)) / spec.heightScale;
-  const archY = (spec.wheelRadius + .07) / spec.heightScale;
+  const wheelY = -(spec.suspensionRest - 9.81 / (4 * spec.suspensionStiffness)) / spec.visualHeightScale;
+  const archY = (spec.wheelRadius + .07) / spec.visualHeightScale;
   const archZ = (spec.wheelRadius + .07) / spec.lengthScale;
   function lower(z: number) {
     let y = -.12;
@@ -234,7 +233,7 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
     box([widthAt(z) * 2, shoulder + .06, .06], [0, shoulder / 2, z], bodyPaint);
   }
 
-  if (crawler) {
+
     // Wrangler TJ-inspired open tub, separate bonnet and exposed cage.
     box([1.35, .18, 1.13], [0, .64, -1.12], m.paint, .05);
     box([.16, .008, .93], [0, .735, -1.12], stripe, 0);
@@ -263,40 +262,6 @@ export function addTrailBody(body: THREE.Group, m: Materials, spec: VehicleSpec)
     box([.50, .19, .23], [0, .21, -1.89], m.metal);
     disc(.10, .43, [0, .27, -1.90], trim).rotation.set(0, 0, Math.PI / 2);
     for (const side of [-1, 1]) tube([[side * .60, .08, -1.85], [side * .60, .40, -1.91], [side * .36, .46, -1.91]], .035, trim);
-  } else {
-    // Defender 90-inspired upright two-door body, inset bonnet and alpine roof.
-    const ivory = new THREE.MeshStandardMaterial({ name: 'paint', color: RallyLook.ivory, roughness: .62, side: THREE.DoubleSide });
-    box([1.37, .15, 1.15], [0, .67, -1.10], m.paint, .025);
-    const cabinX = .77; const topX = .69;
-    for (const side of [-1, 1]) {
-      quad([[side * cabinX, .59, -.48], [side * cabinX, .59, 1.65], [side * topX, 1.44, 1.65], [side * topX, 1.44, -.38]], m.paint);
-      quad([[side * .769, .82, -.35], [side * .769, .82, .46], [side * .707, 1.35, .46], [side * .707, 1.35, -.29]], m.glass);
-      quad([[side * .769, .84, .61], [side * .769, .84, 1.49], [side * .707, 1.33, 1.49], [side * .707, 1.33, .61]], m.glass);
-      tube([[side * .78, .76, -.40], [side * .80, .05, -.40], [side * .80, .05, .52], [side * .78, 1.37, .52]], .005, trim);
-      box([.035, .047, .15], [side * .785, .75, .32], trim);
-      for (const y of [.30, .66]) box([.045, .06, .10], [side * .80, y, -.37], m.metal);
-      tube([[side * .76, .84, -.37], [side * .97, .98, -.39]], .018, trim);
-      box([.08, .22, .15], [side * 1.00, 1.01, -.39], trim, .025);
-      disc(.135, .04, [side * .65, .54, -1.81], m.lamp);
-      disc(.048, .045, [side * .86, .64, -1.81], m.lamp);
-      disc(.044, .045, [side * .86, .45, -1.81], m.marker);
-      for (const y of [.31, .47]) disc(.055, .04, [side * .64, y, 1.81], m.red);
-      box([.13, .035, 1.1], [side * .79, .60, -1.09], trim);
-    }
-    quad([[-.765, .77, -.49], [.765, .77, -.49], [.686, 1.40, -.38], [-.686, 1.40, -.38]], m.glass);
-    for (const side of [-1, 1]) {
-      tube([[side * .77, .76, -.50], [side * .69, 1.43, -.39]], .025, m.paint);
-    }
-    tube([[-.69, 1.43, -.39], [.69, 1.43, -.39]], .025, m.paint);
-    box([1.57, .14, 2.16], [0, 1.49, .59], ivory, .045);
-    box([.12, .008, 1.94], [-.10, 1.565, .59], trim, 0);
-    box([.044, .009, 1.94], [.012, 1.565, .59], accent, 0);
-    box([1.50, .85, .06], [0, 1.02, 1.67], m.paint);
-    box([1.24, .45, .02], [0, 1.15, 1.708], m.glass);
-    box([.77, .40, .04], [0, .48, -1.80], trim);
-    for (let i = -4; i <= 4; i++) box([.70, .012, .018], [0, .48 + i * .037, -1.83], m.metal, 0);
-    for (const x of [-.48, .48]) tube([[x, .77, -.52], [x + .20, .99, -.49]], .008, trim);
-  }
   // Modest underbody detail: geometry stays within the existing collision hull.
   box([1.20, .13, 2.63], [0, -.09, 0], trim);
 }

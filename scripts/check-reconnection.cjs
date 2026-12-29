@@ -11,7 +11,7 @@ async function run(){
  try{
   await game.listen(0,'127.0.0.1');const address=`http://127.0.0.1:${http.address().port}`;const client=new Client(address);
   const accessToken=fixture.tokenFor('Ana');const userId=fixture.users.get('Ana').id;fixture.balances.set(userId,500);
-  host=await client.create(ROOM_NAME,{version:NETWORK_VERSION,accessToken,vehicleId:'jeep'});attach(host,s=>{state=s;});
+  host=await client.create(ROOM_NAME,{version:NETWORK_VERSION,accessToken,vehicleId:'rally'});attach(host,s=>{state=s;});
   peer=await client.joinById(host.roomId,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Bruno'),vehicleId:'crawler'});attach(peer,s=>{peerState=s;});
   await until(()=>state?.players.length===2,'joined');
   host.send('tournament',{type:'ready',ready:true});peer.send('tournament',{type:'ready',ready:true});await until(()=>state.tournament.members.every(m=>m.ready),'ready');host.send('tournament',{type:'start',round:0});
@@ -55,11 +55,11 @@ async function run(){
   controller=createMultiplayerClient(s=>{appState=s;phases.push(s.reconnection?.state);},s=>{appSnapshot=s;});let tokenRequests=0;
   await controller.connect({address,vehicleId:'rally',getAccessToken:async()=>{if(denyToken)throw new Error('Test network failure');return fixture.tokenFor('Eva',tokenRequests++===0?2:3600);}});await until(()=>appState.phase==='online','app online');
   const appRoom=matchMaker.getLocalRoomById(appState.room.code);const appId=appState.room.sessionId;
-  bystander=await client.joinById(appState.room.code,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Nuno'),vehicleId:'jeep'});attach(bystander,()=>{});
+  bystander=await client.joinById(appState.room.code,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Nuno'),vehicleId:'rally'});attach(bystander,()=>{});
   controller.setHorn(true,'low');controller.setInput({...emptyControls(),throttle:true},'high');await until(()=>appRoom.players.get(appId).horn,'app driving');
   controller.setActive(false);await until(()=>appRoom.players.get(appId).suspended,'background reserves');assert.equal(appState.reconnection.state,'background');assert.equal(appRoom.players.get(appId).horn,false);await pause(2200);assert(appRoom.players.get(appId).identity.expiresAt<=Date.now(),'Old JWT expires while reserved');controller.setActive(true);
   await until(()=>appState.phase==='online'&&appState.reconnection?.state==='restored','foreground restored');assert.equal(appState.room.sessionId,appId);assert.equal(appSnapshot.connection.epoch,1);assert.equal(appRoom.players.get(appId).horn,false);
-  other=await client.joinById(appState.room.code,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Outra'),userId:fixture.users.get('Eva').id,sessionId:appId,vehicleId:'gt3'});attach(other,()=>{});assert.notEqual(other.sessionId,appId);assert.equal(appRoom.players.get(other.sessionId).identity.userId,fixture.users.get('Outra').id,'A code and forged userId cannot assume another identity');await other.leave();other=null;
+  other=await client.joinById(appState.room.code,{version:NETWORK_VERSION,accessToken:fixture.tokenFor('Outra'),userId:fixture.users.get('Eva').id,sessionId:appId,vehicleId:'crawler'});attach(other,()=>{});assert.notEqual(other.sessionId,appId);assert.equal(appRoom.players.get(other.sessionId).identity.userId,fixture.users.get('Outra').id,'A code and forged userId cannot assume another identity');await other.leave();other=null;
   denyToken=true;appRoom.clients.getById(appId).ref.terminate();await until(()=>appRoom.players.get(appId).suspended,'network drop');await pause(2500);
   const peerToken=bystander.reconnectionToken;const peerId=bystander.sessionId;appRoom.clients.getById(peerId).ref.terminate();await until(()=>appRoom.players.get(peerId).suspended,'remaining peer reserved');
   await until(()=>appState.reconnection?.state==='expired'&&!appRoom.players.has(appId),'expiry',5000);assert.equal(appState.room,null);assert.equal(appRoom.tournament.snapshot().hostId,null);assert(phases.includes('lost')&&phases.includes('retrying')&&phases.includes('restored'));

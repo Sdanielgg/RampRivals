@@ -17,7 +17,7 @@ async function run() {
   }, { prediction: true });
   try {
     await game.listen(0, '127.0.0.1');
-    await controller.connect({ address: `http://127.0.0.1:${http.address().port}`, vehicleId: 'jeep', getAccessToken: async () => fixture.tokenFor('Preditor') });
+    await controller.connect({ address: `http://127.0.0.1:${http.address().port}`, vehicleId: 'rally', getAccessToken: async () => fixture.tokenFor('Preditor') });
     await waitFor(() => prediction.debug().ready && status.phase === 'online', 'Initial authoritative physics state must initialize prediction');
     const start = { ...own.body.position };
     timer = setInterval(() => {

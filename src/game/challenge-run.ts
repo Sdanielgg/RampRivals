@@ -1,6 +1,6 @@
 import { challengeCourse, challengeGates, challengeHeightAt, challengeSpawn } from './challenge-course';
 import { stuntCourse, stuntGates, stuntHeightAt, stuntSpawn } from './stunt-course';
-import type { VehicleId } from './vehicles';
+import { defaultVehicleId,type VehicleId } from './vehicles';
 
 export type LocalCourseId = 'challenge' | 'stunt';
 type Position = { x: number; y: number; z: number };
@@ -26,7 +26,7 @@ export function createChallengeRun(bestByVehicle: Partial<Record<VehicleId, numb
   const course = localCourse(courseId);
   let phase: ChallengeStatus['phase'] = 'idle';
   let elapsed = 0; let countdown = 0; let passed = 0; let recoveries = 0;
-  let vehicleId: VehicleId = 'jeep';
+  let vehicleId: VehicleId = defaultVehicleId;
   let previous: Position = { ...course.spawn };
   const total = course.gates.length * course.laps;
   const gateAt = (index: number) => index >= 0 && index < total ? course.gates[index % course.gates.length] : undefined;
@@ -39,7 +39,7 @@ export function createChallengeRun(bestByVehicle: Partial<Record<VehicleId, numb
   }
   return {
     status,
-    start(id: VehicleId = 'jeep') { vehicleId = id; phase = 'countdown'; elapsed = 0; countdown = course.countdown; passed = 0; recoveries = 0; previous = { ...course.spawn }; return status(); },
+    start(id: VehicleId = defaultVehicleId) { vehicleId = id; phase = 'countdown'; elapsed = 0; countdown = course.countdown; passed = 0; recoveries = 0; previous = { ...course.spawn }; return status(); },
     cancel() { phase = 'idle'; return status(); },
     step(dt: number, position: Position) {
       if (phase === 'countdown') {

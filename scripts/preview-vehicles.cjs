@@ -5,7 +5,7 @@ const path = require('node:path');
 const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
-const sourceFiles = new Set(['jeep', 'trail-models', 'gt3-model', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive']);
+const sourceFiles = new Set(['vehicle-model', 'trail-models', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive', 'ghost-visual', 'respawn-rules', 'surface-atlas']);
 const port = 4174;
 
 // Local-only studio: render the exact same procedural models used by the game.
@@ -18,7 +18,7 @@ const html = `<!doctype html>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/":"/three/"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import { createJeep } from '/model/jeep.js';
+import { createVehicleModel } from '/model/vehicle-model.js';
 import { vehicles } from '/model/vehicles.js';
 import { createProceduralTextures } from '/model/procedural-textures.js';
 const textures=createProceduralTextures();
@@ -46,7 +46,7 @@ function render(id){
    geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());
  }
  selected=id;
- const spec=vehicles[id]; const model=createJeep(spec,textures);
+ const spec=vehicles[id]; const model=createVehicleModel(spec,textures);
  modelRoot=new THREE.Group();
  modelRoot.add(model.body,...model.wheels);
  const suspension=spec.suspensionRest-9.81/(4*spec.suspensionStiffness);
@@ -69,7 +69,7 @@ function render(id){
 window.renderVehicle=render;
 for(const spec of Object.values(vehicles)){const button=document.createElement('button');button.textContent=spec.name;button.onclick=()=>render(spec.id);document.querySelector('#cars').append(button)}
 document.querySelector('#save').onclick=()=>{const link=document.createElement('a');link.download=selected+'.png';link.href=renderer.domElement.toDataURL('image/png');link.click()};
-render('jeep');
+render('rally');
 </script></html>`;
 
 http.createServer((request, response) => {

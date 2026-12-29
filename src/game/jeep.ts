@@ -5,6 +5,7 @@ import { addTrailBody, batchModel, createTrailWheel } from './trail-models';
 import { RallyLook } from './visual-theme';
 import { textureVehicle, type ProceduralTextures } from './procedural-textures';
 import { attachVehicleLighting, emissiveMaterial } from './emissive';
+import { createGhostVisual } from './ghost-visual';
 
 export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: ProceduralTextures) {
   const body = new THREE.Group();
@@ -34,6 +35,8 @@ export function createJeep(spec: VehicleSpec = vehicles.jeep, textures?: Procedu
   if (textures) { textureVehicle(body, textures); textureVehicle(firstWheel, textures); }
   const setBrakeLights = attachVehicleLighting(body, spec, textures);
   firstWheel.userData.vehicleWheel = true;
-  return { body, setBrakeLights, setColor: (color: string) => { if (color !== appliedColor) { paint.color.set(color); appliedColor = color; } },
-    wheels: [firstWheel, firstWheel.clone(), firstWheel.clone(), firstWheel.clone()] };
+  const wheels=[firstWheel,firstWheel.clone(),firstWheel.clone(),firstWheel.clone()];
+  const setGhostRemaining=createGhostVisual(body,wheels);
+  return { body, setBrakeLights, setGhostRemaining, setColor: (color: string) => { if (color !== appliedColor) { paint.color.set(color); appliedColor = color; } },
+    wheels };
 }

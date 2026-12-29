@@ -1,5 +1,5 @@
 // Renderer-independent layout: all physical obstacles use this same data.
-export const challengeCourse = { name: 'Desafio da Serra', width: 14, countdown: 3, recoveryPenalty: 5 };
+export const challengeCourse = { name: 'Desafio da Serra', width: 14, countdown: 3, recoveryPenalty: 0 };
 export type CoursePoint = { x: number; z: number; dx: number; dz: number; nx: number; nz: number };
 export const challengeSamples: CoursePoint[] = Array.from({ length: 692 }, (_, i) => {
   let x: number; let z: number; let dx: number; let dz: number;

@@ -21,7 +21,7 @@ export default function CompetitionHud({ online, compact = false }: { online: On
         {economy.unconfirmed > 0 && <Text style={styles.detail}>+{economy.unconfirmed} moedas a guardar</Text>}
       </>}
       {!(compact && own?.needsRecovery) && <Text style={styles.detail}>CP {own?.passed ?? 0}/13 · {Math.ceil(round.remainingSeconds)} s</Text>}
-      {own?.needsRecovery && <Text accessibilityLiveRegion="polite" style={styles.warning}>Fora da pista · Recuperar +5 s</Text>}
+      {own?.needsRecovery && <Text accessibilityLiveRegion="polite" style={styles.warning}>Fora da pista · Renascer no checkpoint</Text>}
     </>}
   </View>;
 }

@@ -31,7 +31,7 @@ crossing(challengeGates[0], true); assert.equal(run.status().passed, 0, 'Reverse
 crossing(challengeGates[0], false, 20); assert.equal(run.status().passed, 0, 'Driving outside a gate is rejected');
 crossing(challengeGates[0]); assert.equal(run.status().passed, 1);
 const before = run.status().elapsed; const recovery = run.recover();
-assert.equal(run.status().elapsed, before + 5); assert.equal(run.status().recoveries, 1); assert.equal(run.status().passed, 1);
+assert.equal(run.status().elapsed, before); assert.equal(run.status().recoveries, 1); assert.equal(run.status().passed, 1);
 assert(Math.hypot(recovery.x - challengeGates[0].x, recovery.z - challengeGates[0].z) < 4, 'Recovery returns to the last valid checkpoint');
 for (const gate of challengeGates.slice(1)) crossing(gate);
 assert.equal(run.status().phase, 'finished'); const result = run.status().elapsed;
@@ -46,7 +46,7 @@ assert.equal(run.status().bestByVehicle.jeep,result,'Finishing with another car 
 assert(run.status().bestByVehicle.gt3>0,'The GT3 receives its own result');
 run.start('jeep'); assert.equal(run.status().best, result);
 run.cancel(); assert.equal(run.status().phase, 'idle');
-console.log('Checkpoint checks passed: countdown, order, direction, width, recovery penalty, finish, replay and session best.');
+console.log('Checkpoint checks passed: countdown, order, direction, width, checkpoint respawn without time penalty, finish, replay and session best.');
 
 // Follow the same open-lane arrows shown in the game, with each actual car.
 assert(challengeLength > 800, 'The extended course is more than twice the original length');

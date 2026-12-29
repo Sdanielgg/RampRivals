@@ -6,7 +6,7 @@ O saldo já era **global por conta**, em `player_state.balance`. Foi preservado:
 
 Não existiam compras nem uma regra de âmbito para os níveis. As novas melhorias pertencem a **participante + competição + veículo** (`vehicle_upgrades`). Trocar de veículo mostra os níveis desse veículo; regressar ao anterior recupera-os. Uma nova competição começa com níveis zero, conservando o saldo da conta. O JSON legado `player_state.upgrades` permanece intacto e não é reinterpretado. As estatísticas acumulam por conta em `profile_statistics`, associada ao perfil; o JSON legado `player_state.statistics` também é preservado.
 
-O modo local, treino individual e Desafio da Serra continuam com a física base, sem aplicar compras. Os 30 checkpoints, melhores tempos da sessão e +5 s do desafio não mudam. As novas rondas usam `serra-circuit-race-v3`; os resultados anteriores e identificadores v1/v2 são preservados. Cada resultado novo guarda os níveis utilizados. O perfil distingue as variantes e mostra os níveis, sem apresentar tempos de regras diferentes como equivalentes.
+O modo local, treino individual e Desafio da Serra continuam com a física base, sem aplicar compras. Os 30 checkpoints, melhores tempos da sessão mantêm-se; o renascimento deixou de somar segundos. As novas rondas usam `serra-circuit-race-v3`; os resultados anteriores e identificadores v1/v2 são preservados. Cada resultado novo guarda os níveis utilizados. O perfil distingue as variantes e mostra os níveis, sem apresentar tempos de regras diferentes como equivalentes.
 
 ## Compra entre rondas
 

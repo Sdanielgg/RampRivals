@@ -1,7 +1,7 @@
 import { raceSamples, raceLength, raceTrack } from './race-track';
 
 // Circuit-specific rules. Never import the local challenge's checkpoints here.
-export const circuitRules = { courseId: 'serra-circuit-race-v1', sectors: 12, startSample: 16, corridorHalfWidth: raceTrack.width / 2 + 1, maxSpeedMps: 90, recoveryPenaltyMs: 5000, recoveryCooldownSeconds: 2, maxRecoveries: 10 } as const;
+export const circuitRules = { courseId: 'serra-circuit-race-v1', sectors: 12, startSample: 16, corridorHalfWidth: raceTrack.width / 2 + 1, maxSpeedMps: 90, recoveryPenaltyMs: 0, recoveryCooldownSeconds: 3, maxRecoveries: 10 } as const;
 export type RacePosition = { x: number; y: number; z: number };
 const lengths = raceSamples.map((p, i) => { const n = raceSamples[(i + 1) % raceSamples.length]; return Math.hypot(n.x - p.x, n.z - p.z); });
 const cumulative = [0];
@@ -25,10 +25,10 @@ function projection(p: RacePosition) {
 export function createCircuitLap(initial: RacePosition, maxHeight = 4) {
   let previous = { ...initial }; let projected = projection(initial);
   let progress = projected.along > raceLength / 2 ? projected.along - raceLength : projected.along;
-  let passed = 0; let blocked = false; let recoveries = 0; let lastRecovery = -Infinity; let penaltyMs = 0;
+  let passed = 0; let blocked = false; let recoveries = 0; let lastRecovery = -Infinity;
   let finished = false;
   return {
-    status: () => ({ passed, total: circuitCheckpoints.length, needsRecovery: blocked, recoveries, penaltyMs, progress, finished }),
+    status: () => ({ passed, total: circuitCheckpoints.length, needsRecovery: blocked, recoveries, penaltyMs:0, progress, finished }),
     step(dt: number, p: RacePosition, canAdvance = true): number | null {
       if (finished || blocked) return null;
       if (![p.x, p.y, p.z].every(Number.isFinite)) { blocked = true; return null; }
@@ -58,13 +58,13 @@ export function createCircuitLap(initial: RacePosition, maxHeight = 4) {
       previous = { ...p }; projected = next;
       return fraction;
     },
-    recover(elapsedSeconds: number, lane: number) {
-      if (finished || recoveries >= circuitRules.maxRecoveries || elapsedSeconds - lastRecovery < circuitRules.recoveryCooldownSeconds) return null;
+    recover(elapsedSeconds: number, lane: number, automatic=false) {
+      if (finished || recoveries >= circuitRules.maxRecoveries || (!automatic && elapsedSeconds - lastRecovery < circuitRules.recoveryCooldownSeconds)) return null;
       const gate = circuitCheckpoints[Math.max(0, passed - 1)];
       const offset = passed ? 3 : -5;
       const p = { x: gate.x + gate.dx * offset + gate.nx * lane, y: 1.5, z: gate.z + gate.dz * offset + gate.nz * lane, yaw: Math.atan2(-gate.dx, -gate.dz) };
       previous = { ...p }; projected = projection(p); progress = (passed ? gate.distance : 0) + offset;
-      blocked = false; recoveries++; penaltyMs += circuitRules.recoveryPenaltyMs; lastRecovery = elapsedSeconds;
+      blocked = false; recoveries++; lastRecovery = elapsedSeconds;
       return p;
     },
   };

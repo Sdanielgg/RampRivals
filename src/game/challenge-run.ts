@@ -71,7 +71,7 @@ export function createChallengeRun(bestByVehicle: Partial<Record<VehicleId, numb
       const gate = gateAt(passed - 1);
       const spawn = gate ? { x: gate.x + gate.dx * 3, z: gate.z + gate.dz * 3, yaw: Math.atan2(-gate.dx, -gate.dz) } : course.spawn;
       const point = { ...spawn, y: course.heightAt(spawn.x, spawn.z) + 1.4 };
-      elapsed += course.recoveryPenalty; recoveries++; previous = point; return point;
+      recoveries++; previous = point; return point;
     },
   };
 }

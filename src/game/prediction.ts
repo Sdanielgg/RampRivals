@@ -4,6 +4,7 @@ import { createChassisShape } from './chassis-shape';
 import { vehicles } from './vehicles';
 import type { InputCommand, PlayerSnapshot, RoomSnapshot } from './network-types';
 import { networkTiming } from './network-config';
+import { vehicleCollisionGroup, vehicleCollisionMask } from './respawn-rules';
 
 const dt = 1 / networkTiming.simulationHz;
 export function createPrediction() {
@@ -25,11 +26,12 @@ export function createPrediction() {
       if (proxy && proxy.vehicleId !== player.vehicleId) { car.world.removeBody(proxy.body); proxies.delete(player.id); proxy = undefined; }
       if (!proxy) {
         const spec = vehicles[player.vehicleId];
-        const body = new Body({ mass: 0, type: Body.KINEMATIC }); body.addShape(createChassisShape(spec));
+        const body = new Body({ mass: 0, type: Body.KINEMATIC, collisionFilterGroup:vehicleCollisionGroup }); body.addShape(createChassisShape(spec));
         body.addShape(new Box(new Vec3(0.72 * spec.widthScale, 0.45 * spec.heightScale, 0.9 * spec.lengthScale)), new Vec3(0, 0.75 * spec.heightScale, 0.4 * spec.lengthScale));
         proxy = { body, vehicleId: player.vehicleId }; proxies.set(player.id, proxy); car.world.addBody(body);
       }
       const b = proxy.body; const pose = player.body;
+      b.collisionFilterMask=vehicleCollisionMask((player.physics?.ghostRemaining??0)>0);
       b.position.set(pose.position.x, pose.position.y, pose.position.z); b.quaternion.set(pose.quaternion.x, pose.quaternion.y, pose.quaternion.z, pose.quaternion.w);
       const v = player.physics?.velocity; b.velocity.set(v?.x ?? 0, v?.y ?? 0, v?.z ?? 0); b.aabbNeedsUpdate = true;
     }

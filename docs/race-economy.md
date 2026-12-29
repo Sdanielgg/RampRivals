@@ -2,7 +2,7 @@
 
 ## Âmbito e comandos
 
-A economia aplica-se apenas às rondas multiplayer autenticadas. A condução livre, o treino cronometrado anterior e o Desafio da Serra continuam sem combustível limitado ou recompensas. O desafio conserva os seus 30 checkpoints, tempos por veículo e +5 s por recuperação.
+A economia aplica-se apenas às rondas multiplayer autenticadas. A condução livre, o treino cronometrado anterior e o Desafio da Serra continuam sem combustível limitado ou recompensas. O desafio conserva os seus 30 checkpoints, tempos por veículo e renascimento sem penalização de tempo.
 
 Durante a corrida, **Q / Rodar atrás** e **E / Rodar à frente** aplicam torque de pitch no eixo transversal local do carro. Só atuam sem rodas nem carroçaria em contacto. Os dois comandos opostos anulam-se. Não substituem WASD/setas, acelerador, travão, marcha-atrás, LOW/HIGH ou arrasto da câmara; os dedos são acompanhados individualmente. Libertar um botão aéreo mantém os outros dedos ativos. A física prevista usa os mesmos comandos; a recompensa é sempre calculada pelo servidor.
 

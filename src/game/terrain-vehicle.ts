@@ -49,7 +49,7 @@ export class TerrainVehicle extends RaycastVehicle {
         wheel.directionWorld.scale(maxLength + down, this.target);
         this.target.vadd(this.source, this.target);
         this.probe.reset();
-        this.world!.rayTest(this.source, this.target, this.probe);
+        this.world!.raycastClosest(this.source,this.target,{skipBackfaces:true,collisionFilterGroup:this.chassisBody.collisionFilterGroup,collisionFilterMask:this.chassisBody.collisionFilterMask},this.probe);
         if (!this.probe.body || this.probe.hitNormalWorld.dot(wheel.directionWorld) >= -0.1) continue;
         const candidate = this.probe.distance - down;
         if (candidate >= length - 1e-6) continue;

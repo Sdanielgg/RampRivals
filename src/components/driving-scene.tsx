@@ -88,6 +88,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [telemetry, setTelemetry] = useState({ speed: 0, reverse: false });
+  const [ghostSeconds,setGhostSeconds]=useState(0);
   const [camera, setCamera] = useState(0);
   const selectedVehicle = useRef<VehicleId>(initialCar);
   const [vehicleId, setVehicleId] = useState<VehicleId>(initialCar);
@@ -165,8 +166,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
     if (challengeState.current.phase !== 'idle') { scene.current?.reset(); return; }
     if (onlineState.current.room) { network.current?.reset(resetLocation.current); return; }
     selectGearing('high');
-    if (resetLocation.current === 'race') scene.current?.startRace();
-    else scene.current?.reset();
+    scene.current?.reset(resetLocation.current);
     setLocation(resetLocation.current);
     setTelemetry({ speed: 0, reverse: false });
   }, [clearInput, selectGearing, feedback]);
@@ -358,6 +358,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
             if (time - lastUpdate > interfaceTiming.hudMs) {
               const speed = Math.round(info.speed);
               const reverse = info.reverse;
+              setGhostSeconds(Math.ceil(info.ghostRemaining));
               setTelemetry(previous => previous.speed === speed && previous.reverse === reverse ? previous : { speed, reverse });
               if (info.challenge.phase === 'finished' && challengeState.current.phase !== 'finished') { toolsVisible.current = false; setToolsOpen(false); }
               const old = challengeState.current;
@@ -382,7 +383,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
   }, [updateSound, updateHorn, silenceSound, feedback, course]);
 
   const competitionDriving = online.tournament?.phase === 'race' || online.tournament?.phase === 'countdown';
-  const recoveryCost = online.tournament?.phase === 'race' ? 5 : challengeStatus.phase === 'running' ? challengeStatus.recoveryPenalty : 0;
+  const checkpointRecovery = online.tournament?.phase === 'race' || challengeStatus.phase === 'running';
   const vehicleSelectionDisabled = !ready || challengeStatus.phase !== 'idle' || !!online.tournament?.started;
   return <View style={styles.container} onTouchStart={unlockSound} onPointerDown={unlockSound}>
     <GLView style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} msaaSamples={4} />
@@ -418,6 +419,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
           {online.phase === 'reconnecting' && <Text accessibilityLiveRegion="polite" style={styles.onlineRoom}>{online.reconnection?.state === 'background' ? 'Ligação suspensa' : online.reconnection?.state === 'lost' ? 'Ligação perdida' : 'Reconexão em curso'} · {online.reconnection?.remainingSeconds ?? 0} s para retomar</Text>}
           {online.reconnection?.state === 'restored' && <Text accessibilityLiveRegion="polite" style={styles.onlineRoom}>Ligação restabelecida · estado recuperado</Text>}
           {online.phase === 'error' && <Text accessibilityLiveRegion="polite" style={styles.onlineRoom}>{online.reconnection?.state === 'expired' ? 'Prazo de reconexão expirado · sessão não recuperada.' : 'Ligação terminada · abre Online para mais informações.'}</Text>}
+          {ghostSeconds>0&&<Text style={styles.onlineRoom} accessibilityLiveRegion="polite">FANTASMA · {ghostSeconds} s</Text>}
           <ChallengeHud status={challengeStatus} compact={compact} />
           <CompetitionHud online={online} compact={compact} />
           {!online.tournament?.started && online.room && online.competition && online.competition.phase !== 'idle' && <Text accessibilityLiveRegion="polite" style={styles.onlineRoom}>{online.competition.phase === 'countdown' ? `Partida em ${Math.ceil(online.competition.countdown)}` : online.competition.phase === 'ready' ? 'Atravessa a partida para iniciar o cronómetro' : `Volta: ${(online.competition.elapsedMs / 1000).toFixed(2)} s · ${online.competition.passed}/${online.competition.total}`}{online.competition.message ? ` · ${online.competition.message}` : ''}</Text>}
@@ -428,7 +430,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
             : <Pressable accessibilityRole="button" onPress={leaveChallenge} style={styles.action}><Text style={styles.actionText}>Sair do nível</Text></Pressable>)}
 
           <Pressable accessibilityRole="button" accessibilityLabel={`Mudar câmara. Atual: ${camera + 1} de 3`} onPress={toggleCamera} style={[styles.action, compact && styles.compactAction]}><Text style={styles.actionText}>{compact ? `C${camera + 1}` : ['Traseira', 'Próxima', 'Livre'][camera]}</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={recoveryCost ? `Voltar ao último checkpoint com penalização de ${recoveryCost} segundos` : 'Repor carro'} disabled={!ready} onPress={reset} style={[styles.action, compact && styles.compactAction]}><Text style={styles.actionText}>{compact ? recoveryCost ? `↺ +${recoveryCost} s` : '↺ Repor' : recoveryCost ? `↺ Recuperar +${recoveryCost} s` : '↺ Recuperar'}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={checkpointRecovery ? 'Renascer no último checkpoint' : 'Repor carro'} disabled={!ready} onPress={reset} style={[styles.action, compact && styles.compactAction]}><Text style={styles.actionText}>{compact ? 'Repor' : 'Renascer'}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Abrir menu, instruções e definições" accessibilityState={{ expanded: toolsOpen }} onPress={openTools} style={[styles.action, compact && styles.compactAction, styles.menuToggle]}><Text style={styles.actionText}>☰ Menu</Text></Pressable>
         </View>
       </View>

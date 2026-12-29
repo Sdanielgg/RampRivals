@@ -176,7 +176,7 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
       if (oldFog instanceof THREE.FogExp2) { blackFog.density = oldFog.density; scene.fog = blackFog; }
       // Opaque non-emissive geometry still writes depth, so occluded lamps cannot bloom through walls.
       scene.traverseVisible(object => {
-        if (object === reflection || object.userData.isSurfaceParticle || object.userData.isWetShore || object.userData.isSky || object instanceof THREE.Sprite || object instanceof THREE.LineSegments) {
+        if (object === reflection || object.userData.isGhostVehicle || object.userData.isSurfaceParticle || object.userData.isWetShore || object.userData.isSky || object instanceof THREE.Sprite || object instanceof THREE.LineSegments) {
           hidden.push(object); object.visible = false;
         } else if (object instanceof THREE.Mesh) {
           const original = object.material;

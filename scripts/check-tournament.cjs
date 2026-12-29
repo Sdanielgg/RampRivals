@@ -56,8 +56,8 @@ assert.equal(match.snapshot().round, 0, 'Separate state machines never share sco
 
 const lap = createCircuitLap(origin);
 lap.step(dt, { x: 150, y: 1, z: 35 }); assert(lap.status().needsRecovery, 'Skipping across the map requires recovery'); assert.equal(lap.status().passed, 0);
-const recovered = lap.recover(1, -2); assert(recovered); assert.equal(lap.status().penaltyMs, 5000); assert.equal(lap.status().passed, 0); assert.equal(lap.recover(1.5, -2), null);
-assert(lap.recover(3, -2)); assert.equal(lap.status().penaltyMs, 10000);
+const recovered = lap.recover(1, -2); assert(recovered); assert.equal(lap.status().penaltyMs, 0); assert.equal(lap.status().passed, 0); assert.equal(lap.recover(1.5, -2), null);
+assert(lap.recover(4, -2)); assert.equal(lap.status().penaltyMs, 0);
 assert.equal(circuitCheckpoints.length, 13); assert.equal(circuitRules.sectors, 12);
 const gate=circuitCheckpoints[0];const absentLap=createCircuitLap({x:gate.x-gate.dx*.1,y:1,z:gate.z-gate.dz*.1});
 absentLap.step(dt,{x:gate.x+gate.dx*.1,y:1,z:gate.z+gate.dz*.1},false);assert.equal(absentLap.status().passed,0);assert(absentLap.status().needsRecovery,'Crossing a checkpoint while absent requires recovery instead of awarding progress');
@@ -76,4 +76,4 @@ for (const [slot, id] of ['jeep', 'crawler', 'rally', 'gt3'].entries()) {
   }
   assert(finished, `${id} completes the competitive checkpoints from grid slot ${slot} without shortcut/recovery flags`); car.dispose();
 }
-console.log('Tournament checks passed: all-ready/host gates, vehicle changes, exact ties, 15 rounds/15 one-point wins, no duplicates, no-finish timeout, garage/new/end, isolated scores, anti-shortcut and server recovery penalties.');
+console.log('Tournament checks passed: all-ready/host gates, vehicle changes, exact ties, 15 rounds/15 one-point wins, no duplicates, no-finish timeout, garage/new/end, isolated scores, anti-shortcut and server checkpoint respawn without time penalties.');

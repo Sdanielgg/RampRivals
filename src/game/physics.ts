@@ -1,6 +1,7 @@
 import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, Plane, Quaternion, Vec3, World } from 'cannon-es';
 import { terrainHeights, terrainHeightAt, trail, trailStart } from './terrain';
 import { TerrainVehicle } from './terrain-vehicle';
+import { createRolloverDetector, ghostDuration, vehicleCollisionGroup, vehicleCollisionMask } from './respawn-rules';
 import { vehicles, type VehicleId } from './vehicles';
 import { fitWheelToTerrain } from './wheel-terrain';
 import { createChassisShape } from './chassis-shape';
@@ -22,7 +23,7 @@ export const emptyControls = (): Controls => ({ left: false, right: false, throt
 export type Gearing = 'low' | 'high';
 export const worldBoundary = 4000;
 type StateVector = { x: number; y: number; z: number };
-export type VehiclePhysicsState = { position: StateVector; quaternion: StateVector & { w: number }; velocity: StateVector; angularVelocity: StateVector; steering: number; transmission?: TransmissionState; competitionFuel?: number; competitionUpgrades?: UpgradeLevels; wheels: { rotation: number; deltaRotation: number; suspensionLength: number; steering: number; isInContact?: boolean }[] };
+export type VehiclePhysicsState = { position: StateVector; quaternion: StateVector & { w: number }; velocity: StateVector; angularVelocity: StateVector; steering: number; transmission?: TransmissionState; competitionFuel?: number; competitionUpgrades?: UpgradeLevels; ghostRemaining?: number; wheels: { rotation: number; deltaRotation: number; suspensionLength: number; steering: number; isInContact?: boolean }[] };
 // Longer spring travel and near-critical damping for the jump-focused race.
 // Ordinary trail driving and the server keep their original vehicle setup.
 const stuntSuspension: Record<VehicleId, { rest: number; travel: number; stiffness: number; compression: number; rebound: number }> = {
@@ -107,7 +108,7 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
   let tuning = upgradedParameters(vehicleId, competitionUpgrades);
   const fixedTimeStep = 1 / 60;
   const world = sharedWorld ?? createPhysicsWorld(includeChallenge);
-  const chassis = new Body({ mass: spec.mass, material: skidMaterial, linearDamping: 0.15, angularDamping: 0.5 });
+  const chassis = new Body({ mass: spec.mass, material: skidMaterial, linearDamping: 0.15, angularDamping: 0.5, collisionFilterGroup:vehicleCollisionGroup });
   chassis.addShape(createChassisShape(spec));
   chassis.addShape(new Box(new Vec3(0.72 * spec.widthScale, 0.45 * spec.heightScale, 0.9 * spec.lengthScale)), new Vec3(0, 0.75 * spec.heightScale, 0.4 * spec.lengthScale));
   const vehicle = new TerrainVehicle({ chassisBody: chassis, indexRightAxis: 0, indexUpAxis: 1, indexForwardAxis: 2 }, spec.wheelWidth);
@@ -292,7 +293,24 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     return wheelStates;
   }
   let steering = 0;
+  const rollover=createRolloverDetector();
+  let ghostRemaining=0;
+  function setGhostRemaining(seconds:number){
+    ghostRemaining=Math.max(0,Math.min(ghostDuration,Number.isFinite(seconds)?seconds:0));
+    if(ghostRemaining<1e-6)ghostRemaining=0;
+    chassis.collisionFilterMask=vehicleCollisionMask(ghostRemaining>0);
+  }
+  function updateRespawn(){
+    if(ghostRemaining>0)setGhostRemaining(ghostRemaining-fixedTimeStep);
+    // The local Y axis dot world Y; only sustained body contact on the side/roof kills.
+    const q=chassis.quaternion;
+    const up=1-2*(q.x*q.x+q.z*q.z);
+    const touching=world.contacts.some(c=>c.bi===chassis||c.bj===chassis);
+    rollover.sample(fixedTimeStep,up,touching,chassis.angularVelocity.length());
+  }
+  world.addEventListener('postStep',updateRespawn);
   function reset(spawn = { x: 0, y: 1.2, z: 0, yaw: -0.35 }) {
+    rollover.reset();setGhostRemaining(0);
     chassis.position.set(spawn.x, Math.max(spawn.y, spec.wheelRadius + suspension.rest + 0.3), spawn.z); chassis.quaternion.setFromEuler(0, spawn.yaw, 0);
     stuntHeading = spawn.yaw; lateralGrace = 0; airborneRoll = false;
     stuntSteer = stuntFlip = flightTicks = landingTime = previousVerticalSpeed = 0;
@@ -418,16 +436,21 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
       gear: transmission.gear, shiftGain: transmission.gain,
     };
   }
-  function step(dt: number, input: Controls, gearing: Gearing = 'high') {
+  function outOfWorld(){const p=chassis.position;return ![p.x,p.y,p.z].every(Number.isFinite)||p.y<-10||Math.abs(p.x)>worldBoundary||Math.abs(p.z)>worldBoundary;}
+  function step(dt: number, input: Controls, gearing: Gearing = 'high', automaticReset=true) {
     applyControls(dt, input, gearing);
     world.step(fixedTimeStep, Math.min(dt, 0.05), 4);
     // Cannon's small-angle interpolation can leave a slightly non-unit rotation.
     chassis.interpolatedQuaternion.normalize();
-    if (chassis.position.y < -10 || Math.abs(chassis.position.x) > worldBoundary || Math.abs(chassis.position.z) > worldBoundary) reset();
+    if (automaticReset && outOfWorld()) {reset();setGhostRemaining(ghostDuration);}
     return getTelemetry();
   }
   return {
     world, chassis, vehicle, step, reset, getWheelTransforms, applyControls, getTelemetry,
+    beginGhost(){setGhostRemaining(ghostDuration);},
+    respawn(spawn?:{x:number;y:number;z:number;yaw:number}){reset(spawn);setGhostRemaining(ghostDuration);},
+    ghostRemaining:()=>ghostRemaining,
+    isWrecked:()=>rollover.wrecked||outOfWorld(),
     beginCompetitionEconomy(levels: UpgradeLevels = baseUpgrades()) { competitionUpgrades = validateUpgrades(levels); tuning = upgradedParameters(vehicleId, competitionUpgrades); competitionFuel = tuning.capacity; enableEconomyCourse(world, terrainMaterial); },
     endCompetitionEconomy() { competitionFuel = null; competitionUpgrades = baseUpgrades(); tuning = upgradedParameters(vehicleId, competitionUpgrades); if (!sharedWorld) disableEconomyCourse(world); },
     getFuel() { return { fuel: competitionFuel ?? 0, capacity: competitionFuel !== null ? tuning.capacity : fuelRules[vehicleId].capacity, enabled: competitionFuel !== null }; },
@@ -440,11 +463,12 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
         clearance: chassis.position.y - (includeChallenge === 'stunt' ? stuntHeightAt(chassis.position.x, chassis.position.z) : competitionFuel !== null ? economyHeightAt(chassis.position.x, chassis.position.z) : 0) - spec.wheelRadius - suspension.rest };
     },
     getState(): VehiclePhysicsState {
-      return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularVelocity: { ...chassis.angularVelocity }, steering, transmission: transmission.getState(),
+      return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularVelocity: { ...chassis.angularVelocity }, steering, transmission: transmission.getState(),ghostRemaining,
         ...(competitionFuel !== null ? { competitionFuel, competitionUpgrades: { ...competitionUpgrades } } : {}),
         wheels: vehicle.wheelInfos.map(w => ({ rotation: w.rotation, deltaRotation: w.deltaRotation, suspensionLength: w.suspensionLength, steering: w.steering, isInContact: w.isInContact })) };
     },
     restoreState(state: VehiclePhysicsState) {
+      rollover.reset();setGhostRemaining(state.ghostRemaining??0);
       if (state.transmission) transmission.restore(state.transmission); else transmission.reset();
       competitionUpgrades = state.competitionFuel !== undefined ? validateUpgrades(state.competitionUpgrades ?? baseUpgrades()) : baseUpgrades(); tuning = upgradedParameters(vehicleId, competitionUpgrades);
       if (state.competitionFuel !== undefined) { competitionFuel = Math.max(0, Math.min(tuning.capacity, state.competitionFuel)); enableEconomyCourse(world, terrainMaterial); }
@@ -478,6 +502,6 @@ export function createPhysics(vehicleId: VehicleId = 'jeep', sharedWorld?: World
     },
     startTrail() { reset(trailStart); },
     startRace(slot = 0) { reset(raceSpawn(slot)); },
-    dispose() { world.removeEventListener('postStep', recordWheels); world.removeEventListener('postStep', lockStuntRotation); world.removeEventListener('preStep', applyAerodynamics); world.removeEventListener('preStep', updateDriveOnStep); vehicle.removeFromWorld(world); },
+    dispose() { world.removeEventListener('postStep', updateRespawn);world.removeEventListener('postStep', recordWheels); world.removeEventListener('postStep', lockStuntRotation); world.removeEventListener('preStep', applyAerodynamics); world.removeEventListener('preStep', updateDriveOnStep); vehicle.removeFromWorld(world); },
   };
 }

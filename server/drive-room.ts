@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Room, ServerError, type Client } from '@colyseus/core';
-import { createPhysics, createPhysicsWorld, emptyControls, controlKeys, worldBoundary, type Controls, type Gearing } from '../src/game/physics';
+import { createPhysics, createPhysicsWorld, emptyControls, controlKeys, type Controls, type Gearing } from '../src/game/physics';
 import { isTestLocation, isVehicleId, MAX_PLAYERS, NETWORK_VERSION, type InputCommand, type PlayerSnapshot, type RoomSnapshot, type TestLocation } from '../src/game/network-types';
 import type { VehicleId } from '../src/game/vehicles';
 import { isHornTone, type HornTone } from '../src/game/horn-audio';
@@ -167,7 +167,7 @@ export abstract class DriveRoom extends Room {
       if (player && player.connection === client && this.actionAllowed(player) && isTestLocation(location)) {
         const phase = this.tournament.snapshot().phase;
         if (phase === 'race') { if (!this.recoverRace(player)) client.error(400, 'Recuperação indisponível: aguarda ou já terminaste a ronda.'); }
-        else if (['lobby', 'garage'].includes(phase)) this.respawn(player, location);
+        else if (['lobby', 'garage'].includes(phase)) this.respawn(player, location,true);
         else client.error(400, 'Não podes repor o carro nesta fase.');
       }
     });
@@ -194,10 +194,10 @@ export abstract class DriveRoom extends Room {
             continue;
           }
           const position = player.car.chassis.position;
-          if (!Number.isFinite(position.y) || position.y < -10 || Math.abs(position.x) > worldBoundary || Math.abs(position.z) > worldBoundary) {
+          if (player.car.isWrecked()) {
             if (this.tournament.snapshot().phase === 'race') {
-              if (!this.recoverRace(player)) { this.tournament.disqualify(player.id); this.respawn(player, 'garage'); }
-            } else this.respawn(player, 'garage');
+              if (!this.recoverRace(player,true)) { this.tournament.disqualify(player.id); this.respawn(player, 'garage',true); }
+            } else if (['lobby','garage'].includes(this.tournament.snapshot().phase)) this.respawn(player,player.location,true);
           }
           if (player.competition.step(dt, position, !player.suspended) && player.result) {
             player.result.elapsed_ms = player.competition.status().elapsedMs;
@@ -313,11 +313,12 @@ export abstract class DriveRoom extends Room {
     player.lastAction = Date.now(); return true;
   }
 
-  private respawn(player: Player, location: TestLocation) {
+  private respawn(player: Player, location: TestLocation, ghost=false) {
     if (['countdown', 'ready', 'running'].includes(player.competition.status().phase)) player.competition.cancel();
     const x = (player.slot - 1.5) * 4;
     if (location === 'race') player.car.startRace(player.slot);
     else player.car.reset({ x: location === 'trail' ? -35 + x : x, y: 1.5, z: 6, yaw: location === 'trail' ? 0 : -0.35 });
+    if(ghost)player.car.beginGhost();
     player.location = location;
     player.gearing = location === 'trail' ? 'low' : 'high';
     this.flushInput(player); player.revision++;
@@ -365,9 +366,10 @@ export abstract class DriveRoom extends Room {
     if (state.phase === 'race') return member?.status === 'racing' && !member.needsRecovery;
     return (state.phase === 'lobby' || state.phase === 'garage') && !member?.ready;
   }
-  private recoverRace(player: Player) {
-    const spawn = this.tournament.recover(player.id); if (!spawn) return false;
-    player.economy?.cancel(); player.car.reset(spawn); this.flushInput(player); player.revision++; return true;
+  private recoverRace(player: Player, automatic=false) {
+    if(!automatic&&player.car.ghostRemaining()>0)return false;
+    const spawn = this.tournament.recover(player.id,automatic); if (!spawn) return false;
+    player.economy?.cancel(); player.car.respawn(spawn); this.flushInput(player); player.revision++; return true;
   }
   private tournamentTransition(previous: ReturnType<ReturnType<typeof createTournament>['snapshot']>['phase']) {
     const state = this.tournament.snapshot(); if (previous === state.phase) return;

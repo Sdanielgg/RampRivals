@@ -46,6 +46,15 @@ for (let tick = 1; tick <= 360; tick++) {
   assert(predicted.debug().pending < 40, 'Latency/jitter cannot grow an unbounded replay history');
 }
 assert(worstError < 8, 'Prediction remains bounded under delayed, reordered snapshots');
-assert(predicted.pose().car.chassis.position.distanceTo(server.chassis.position) < 0.2, 'Braking and reconciliation converge after a delayed-input run');
+// The server still has the final delayed inputs in flight at tick 360.
+// Compare equal simulation horizons before asserting convergence, rather than
+// comparing a predicted pose six ticks ahead of the authoritative input stream.
+const remaining=[...serverQueue,...inputPackets.map(p=>p.command)].sort((a,b)=>a.seq-b.seq);
+for(const command of remaining){
+  server.applyControls(dt,command.controls,command.gearing);server.world.step(dt);ack=command.seq;
+}
+assert(predicted.pose().car.chassis.position.distanceTo(server.chassis.position)<.2,'Braking and prediction converge at the same acknowledged input horizon');
+predicted.reconcile(snapshot(server,360+remaining.length,ack),'self');
+assert.equal(predicted.debug().pending,0,'The final authoritative ACK drains the delayed input history');
 predicted.dispose(); server.dispose();
 console.log('Prediction checks passed at 30/60/144 fps: immediate local response, 60 Hz inputs, ack/replay, complete physics state, stale snapshots, recovery revisions, collision proxies and suspension on disconnect.');

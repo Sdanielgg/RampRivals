@@ -11,7 +11,7 @@ export function ChallengeHud({ status, compact = false }: { status: ChallengeSta
     {!compact && <Text style={styles.detail}>{vehicles[status.vehicleId].name}</Text>}
     <View style={styles.track}><View style={[styles.progress, { width: `${status.passed / status.total * 100}%` }]} /></View>
     <Text style={styles.next} numberOfLines={compact ? 1 : 2}>{status.next} · {Math.round(status.distance)} m</Text>
-    <Text style={styles.detail}>Penalização +{status.recoveries * status.recoveryPenalty} s · {status.recoveries} reposições</Text>
+    <Text style={styles.detail}>{status.recoveries} {status.recoveries===1?'renascimento':'renascimentos'}</Text>
   </View>;
 }
 
@@ -26,7 +26,7 @@ export function ChallengeOverlay({ status, onReplay, onLeave, onChooseCar }: { s
         <Text style={styles.detail}>{status.courseName.toUpperCase()}</Text>
         <Text accessibilityRole="header" style={styles.title}>Meta alcançada.</Text>
         <Text style={styles.resultTime}>{formatRaceTime(status.elapsed)}</Text>
-        <Text style={styles.next}>{status.laps > 1 ? `${status.laps} voltas · ` : ''}{status.total}/{status.total} checkpoints · {status.recoveries} reposições (+{status.recoveries * status.recoveryPenalty} s)</Text>
+        <Text style={styles.next}>{status.laps > 1 ? `${status.laps} voltas · ` : ''}{status.total}/{status.total} checkpoints · {status.recoveries} {status.recoveries===1?'renascimento':'renascimentos'}</Text>
         <Text style={styles.next}>{vehicles[status.vehicleId].name} · melhor nesta sessão: {formatRaceTime(status.best ?? status.elapsed)}</Text>
         <Pressable accessibilityRole="button" onPress={onReplay} style={({ pressed }) => [styles.primary, pressed && styles.pressed]}><Text style={styles.primaryText}>Tentar outra vez</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={onChooseCar} style={styles.secondary}><Text style={styles.secondaryText}>Escolher outro carro</Text></Pressable>

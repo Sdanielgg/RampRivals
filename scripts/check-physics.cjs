@@ -417,8 +417,9 @@ console.log(`Race circuit checks passed: ${Math.round(raceLength)} m lap, barrie
 // Exercise real scene objects and vehicle swaps without requiring a GPU in CI.
 let renderedScene; let renderedCamera; let currentRenderer; let renderCalls = 0;
 class TestRenderer {
-  constructor() { this.shadowMap = {}; currentRenderer = this; }
+  constructor() { this.shadowMap = {}; this.capabilities={isWebGL2:false,maxTextureSize:1024}; this.extensions={has:()=>false}; currentRenderer = this; }
   setSize() {}
+  setViewport() {} setScissor() {} setScissorTest() {}
   setClearColor() {}
   render(scene, camera) { renderCalls++; renderedScene = scene; renderedCamera = camera; }
   dispose() {}
@@ -456,7 +457,10 @@ assert.equal(levelFrame.challenge.elapsed, 0, 'The countdown is excluded from th
 const levelCar = renderedScene.children.find(object => object.name === 'Serra 4×4');
 assert(Math.abs(levelCar.position.z - 133) < .1, 'Holding throttle during the countdown cannot move the car');
 testScene.reset();
-assert(testScene.frame(1 / 60, emptyControls()).challenge.elapsed >= 5, 'Scene recovery applies the checkpoint penalty');
+const respawnFrame=testScene.frame(1 / 60, emptyControls());assert(respawnFrame.challenge.elapsed<.1&&respawnFrame.ghostRemaining>2.9,'Scene respawn does not add time and begins ghost mode');
+const ghostMeshes=[];levelCar.traverse(m=>{if(m.isMesh)ghostMeshes.push(m);});assert(ghostMeshes.length>0&&ghostMeshes.every(m=>m.userData.isGhostVehicle&&!m.castShadow&&m.material.opacity<1),'Ghost materials are transparent and do not cast an opaque shadow');
+for(let i=0;i<180;i++)testScene.frame(1/60,emptyControls(),'high',false);
+assert(ghostMeshes.every(m=>!m.userData.isGhostVehicle&&m.material.opacity===1),'All body materials regain full opacity');
 const drawsBeforeMenu = renderCalls;
 const timeBeforeMenu = testScene.frame(1/60, emptyControls(), 'high', false).challenge.elapsed;
 const timeBehindMenu = testScene.frame(1/60, emptyControls(), 'high', false).challenge.elapsed;

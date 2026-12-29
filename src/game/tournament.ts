@@ -73,9 +73,9 @@ export function createTournament(config: TournamentConfig = tournamentRules) {
     },
     persistence(status: TournamentSnapshot['persistence']) { state.persistence = status; },
     disqualify(id: string) { const m = state.members.find(m => m.id === id); if (m && m.status === 'racing') m.status = 'dnf'; },
-    recover(id: string) {
+    recover(id: string, automatic=false) {
       const m = state.members.find(m => m.id === id); if (!m || state.phase !== 'race' || m.status !== 'racing' || !m.connected) return null;
-      const result = laps.get(id)?.recover(elapsed, m.slot % 2 ? 2 : -2) ?? null;
+      const result = laps.get(id)?.recover(elapsed, m.slot % 2 ? 2 : -2,automatic) ?? null;
       if (result) { const s = laps.get(id)!.status(); m.recoveries = s.recoveries; m.needsRecovery = s.needsRecovery; }
       return result;
     },
@@ -96,7 +96,7 @@ export function createTournament(config: TournamentConfig = tournamentRules) {
         if (m.status !== 'racing' || !lap || !p) continue;
         const fraction = lap.step(dt, p, m.connected); const s = lap.status();
         m.passed = s.passed; m.total = s.total; m.needsRecovery = s.needsRecovery; m.recoveries = s.recoveries;
-        if (fraction !== null) { m.finishMs = Math.max(1, Math.round((elapsed - dt + dt * fraction) * 1000 + s.penaltyMs)); m.status = 'finished'; }
+        if (fraction !== null) { m.finishMs = Math.max(1, Math.round((elapsed - dt + dt * fraction) * 1000)); m.status = 'finished'; }
       }
       if (elapsed >= config.roundSeconds || state.members.every(m => m.status !== 'racing')) settle();
     },

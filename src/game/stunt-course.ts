@@ -1,6 +1,6 @@
 // Renderer-independent 3-lap map. The same layout can later be used by the online server.
 export type StuntPoint = { x: number; z: number; dx: number; dz: number; nx: number; nz: number };
-export const stuntCourse = { id: 'stunt', name: 'Rota dos Cumes', width: 20, laps: 3, countdown: 3, recoveryPenalty: 15 } as const;
+export const stuntCourse = { id: 'stunt', name: 'Rota dos Cumes', width: 20, laps: 3, countdown: 3, recoveryPenalty: 0 } as const;
 const west = 450, east = 850, north = -220, south = 220, radius = 70;
 const straightNS = south - north - 2 * radius;
 const straightEW = east - west - 2 * radius;

@@ -53,7 +53,7 @@ export function attachVehicleLighting(body: THREE.Group, spec: VehicleSpec, text
       camera.getWorldPosition(view); view.sub(position).normalize();
       axis.set(0, 0, sign).applyQuaternion(orientation);
       const facing = THREE.MathUtils.smoothstep(axis.dot(view), .03, .55);
-      sprite.material.opacity = sprite.userData.baseOpacity * facing;
+      sprite.material.opacity = sprite.userData.baseOpacity * facing * (body.userData.ghostOpacity??1);
     };
   }
   if (textures) {

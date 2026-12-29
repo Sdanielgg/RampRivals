@@ -23,7 +23,7 @@ assert.equal(stuntCourse.laps,3);
 assert.equal(stuntJumps.length,6);
 assert.equal(stuntFeatures.filter(f=>f.type==='hill').length,2);
 assert.equal(stuntGates.length,9);
-assert.equal(stuntCourse.recoveryPenalty,15);
+assert.equal(stuntCourse.recoveryPenalty,0);
 assert.deepEqual(stuntPointAt(0),stuntPointAt(stuntLength));
 const world=createPhysicsWorld('stunt');
 for(const feature of stuntFeatures){
@@ -47,18 +47,18 @@ cross(stuntGates.at(-1));assert.equal(run.status().passed,0);
 cross(stuntGates[0],true);assert.equal(run.status().passed,0);
 cross(stuntGates[0],false,25);assert.equal(run.status().passed,0);
 const beforeRecovery=run.status().elapsed;
-const firstRecovery=run.recover();assert.equal(run.status().elapsed,beforeRecovery+15);assert.equal(run.status().recoveries,1);assert.equal(run.status().recoveryPenalty,15);assert.equal(run.status().passed,0);
+const firstRecovery=run.recover();assert.equal(run.status().elapsed,beforeRecovery);assert.equal(run.status().recoveries,1);assert.equal(run.status().recoveryPenalty,0);assert.equal(run.status().passed,0);
 assert.equal(firstRecovery.x,stuntSpawn.x);assert.equal(firstRecovery.z,stuntSpawn.z);
 for(let lap=1;lap<=3;lap++){
  for(const gate of stuntGates)cross(gate);
  assert.equal(run.status().passed,lap*stuntGates.length);
  assert.equal(run.status().phase,lap<3?'running':'finished');
- if(lap===1){const before=run.status().elapsed;const last=stuntGates.at(-1),point=run.recover();assert.equal(run.status().elapsed,before+15);assert.equal(run.status().passed,9);assert.equal(run.status().recoveries,2);assert(Math.hypot(point.x-last.x,point.z-last.z)<3.01);}
+ if(lap===1){const before=run.status().elapsed;const last=stuntGates.at(-1),point=run.recover();assert.equal(run.status().elapsed,before);assert.equal(run.status().passed,9);assert.equal(run.status().recoveries,2);assert(Math.hypot(point.x-last.x,point.z-last.z)<3.01);}
  assert.equal(run.status().lap,Math.min(lap+1,3));
 }
 assert.equal(run.status().total,27);
 assert.equal(run.recover(),null,'Recovery does not alter a finished race');
-assert.equal(run.status().recoveries*run.status().recoveryPenalty,30);
+assert.equal(run.status().recoveries*run.status().recoveryPenalty,0);
 console.log('Map checks:',Math.round(stuntLength),'m per lap,',stuntGates.length,'gates, six jumps, two hills,',stuntTerrains.length,'collision tiles, three ordered laps.');
 
 // Symmetric jumps stabilise accidental roll, but pitch retains physical momentum.

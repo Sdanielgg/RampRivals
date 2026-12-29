@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict');
 const {createPhysics,emptyControls}=require('../build-server/src/game/physics.js');
+const {citySpawn}=require('../build-server/src/game/city-course.js');
 const {vehicles,vehicleList,sharedVehiclePhysics,vehicleName}=require('../build-server/src/game/vehicles.js');
 const {fuelRules}=require('../build-server/src/game/economy-config.js');
 const {isVehicleId,NETWORK_VERSION}=require('../build-server/src/game/network-types.js');
@@ -16,14 +17,14 @@ function same(a,b){
  assert.deepEqual(a.getTelemetry(),b.getTelemetry());
  assert.deepEqual(a.getFuel(),b.getFuel());
 }
-for(const skin of ['crawler','cart','steam','ambulance','roadster','tram','wagon','bike','boat','formula','suv','spy','truck','police'])for(const mode of [false,true,'stunt']){
+for(const skin of ['crawler','cart','steam','ambulance','roadster','tram','wagon','bike','boat','formula','suv','spy','truck','police'])for(const mode of [false,true,'stunt','city']){
  const a=createPhysics('rally',undefined,mode),b=createPhysics(skin,undefined,mode);
  assert.equal(a.chassis.mass,b.chassis.mass);assert.deepEqual(a.chassis.inertia,b.chassis.inertia);
  for(let i=0;i<a.chassis.shapes.length;i++){
    const x=a.chassis.shapes[i],y=b.chassis.shapes[i];assert.equal(x.type,y.type);assert.deepEqual(x.vertices,y.vertices);
    assert.deepEqual(a.chassis.shapeOffsets[i],b.chassis.shapeOffsets[i]);
  }
- const spawn=mode==='stunt'?{x:450,y:1.5,z:135,yaw:0}:{x:0,y:1.5,z:0,yaw:0};
+ const spawn=mode==='city'?citySpawn:mode==='stunt'?{x:450,y:1.5,z:135,yaw:0}:{x:0,y:1.5,z:0,yaw:0};
  for(const c of [a,b])c.reset(spawn);
  for(let tick=0;tick<600;tick++){
    const controls={...emptyControls(),throttle:tick<260||tick>380,brake:tick>=260&&tick<=380,left:tick>80&&tick<130,right:tick>430&&tick<470};

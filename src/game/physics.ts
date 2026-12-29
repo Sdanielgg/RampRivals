@@ -1,4 +1,4 @@
-import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, Plane, Quaternion, Vec3, World } from 'cannon-es';
+import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, Plane, Quaternion, SAPBroadphase, Vec3, World } from 'cannon-es';
 import { terrainHeights, terrainHeightAt, trail, trailStart } from './terrain';
 import { TerrainVehicle } from './terrain-vehicle';
 import { createRolloverDetector, ghostDuration, vehicleCollisionGroup, vehicleCollisionMask } from './respawn-rules';
@@ -8,6 +8,8 @@ import { createChassisShape } from './chassis-shape';
 import { addRaceTrackCollisions, raceSpawn } from './race-track';
 import { addChallengeCollisions } from './challenge-collisions';
 import { addStuntCollisions } from './stunt-collisions';
+import { addCityCollisions } from './city-collisions';
+import { cityHeightAt } from './city-course';
 import { stuntHeightAt } from './stunt-course';
 import { challengeHeightAt } from './challenge-course';
 import { economyRules, fuelRules } from './economy-config';
@@ -58,7 +60,7 @@ class TerrainSolver extends GSSolver {
   }
 }
 
-export function createPhysicsWorld(includeChallenge: boolean | 'stunt' = false) {
+export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' = false) {
   const world = new World({ gravity: new Vec3(0, -9.81, 0), solver: new TerrainSolver() });
   world.defaultContactMaterial.friction = 0.65;
   // One friction constraint per contact patch, rather than multiplying drag by
@@ -74,6 +76,7 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' = false) 
   ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
   world.addBody(ground);
   if (includeChallenge === 'stunt') { addStuntCollisions(world, terrainMaterial); return world; }
+  if (includeChallenge === 'city') { addCityCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);return world; }
   // Cannon's heightfield raycasts assume square tiles. Share edge samples so
   // suspension rays hit every section of the long course without gaps.
   for (let row = 0; row < trail.rows - 1; row += trail.columns - 1) {
@@ -92,9 +95,11 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' = false) 
   return world;
 }
 
-export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWorld?: World, includeChallenge: boolean | 'stunt' = false) {
+export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWorld?: World, includeChallenge: boolean | 'stunt' | 'city' = false) {
   const spec = sharedVehiclePhysics;
-  const suspension = includeChallenge === 'stunt' ? sharedStuntSuspension : {
+  const stuntMode=includeChallenge==='stunt'||includeChallenge==='city';
+  const jumpHeightAt=includeChallenge==='city'?cityHeightAt:stuntHeightAt;
+  const suspension = stuntMode ? sharedStuntSuspension : {
     rest: spec.suspensionRest, travel: spec.suspensionTravel, stiffness: spec.suspensionStiffness, compression: 4.4, rebound: 2.3,
   };
   let competitionFuel: number | null = null;
@@ -113,7 +118,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
       radius: spec.wheelRadius, directionLocal: new Vec3(0, -1, 0), axleLocal: new Vec3(-1, 0, 0),
       chassisConnectionPointLocal: new Vec3(x, 0, z * spec.lengthScale), suspensionStiffness: suspension.stiffness,
       suspensionRestLength: suspension.rest, frictionSlip: spec.grip, dampingRelaxation: suspension.rebound,
-      dampingCompression: suspension.compression, maxSuspensionForce: includeChallenge === 'stunt' ? spec.mass * 24 : 16000, rollInfluence: spec.rollInfluence,
+      dampingCompression: suspension.compression, maxSuspensionForce: stuntMode ? spec.mass * 24 : 16000, rollInfluence: spec.rollInfluence,
       maxSuspensionTravel: suspension.travel,
     });
     // A ray has no volume when the vehicle is on its side. Rigid tyres at full
@@ -174,15 +179,15 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
     const signedSpeed = chassis.velocity.x * fx + chassis.velocity.z * fz;
     const wheelbase = 2.27 * spec.lengthScale, half = wheelbase * .5;
     const x = chassis.position.x, z = chassis.position.z;
-    const incline = (stuntHeightAt(x + fx * half, z + fz * half) - stuntHeightAt(x - fx * half, z - fz * half)) / wheelbase;
+    const incline = (jumpHeightAt(x + fx * half, z + fz * half) - jumpHeightAt(x - fx * half, z - fz * half)) / wheelbase;
     let yawRate = 0;
 
     // Compare real terrain under the left/right pairs, not noisy individual ray hits.
     let crossfall = 0;
     for (const offset of [-half, half]) {
       const px = x + fx * offset, pz = z + fz * offset;
-      const a = stuntHeightAt(px + rx * spec.track, pz + rz * spec.track);
-      const b = stuntHeightAt(px - rx * spec.track, pz - rz * spec.track);
+      const a = jumpHeightAt(px + rx * spec.track, pz + rz * spec.track);
+      const b = jumpHeightAt(px - rx * spec.track, pz - rz * spec.track);
       crossfall = Math.max(crossfall, Math.abs(a - b) / (2 * spec.track));
     }
     const sideImpact = contacts.some(contact =>
@@ -263,7 +268,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
     chassis.updateInertiaWorld(true);
   }
 
-  if (includeChallenge === 'stunt') world.addEventListener('postStep', lockStuntRotation);
+  if (stuntMode) world.addEventListener('postStep', lockStuntRotation);
   function getWheelTransforms(interpolate = true) {
     const alpha = interpolate ? world.accumulator / fixedTimeStep : 1;
     const bodyRotation = interpolate ? chassis.interpolatedQuaternion : chassis.quaternion;
@@ -282,7 +287,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
       bodyRotation.mult(steeringRotation, state.quaternion);
       state.quaternion.mult(spinRotation, state.quaternion);
       state.quaternion.normalize();
-      fitWheelToTerrain(state.position, state.quaternion, bodyRotation, spec.wheelRadius, spec.wheelWidth, includeChallenge === 'stunt' ? stuntHeightAt : includeChallenge ? challengeHeightAt : competitionFuel !== null ? economyHeightAt : undefined);
+      fitWheelToTerrain(state.position, state.quaternion, bodyRotation, spec.wheelRadius, spec.wheelWidth, stuntMode ? jumpHeightAt : includeChallenge ? challengeHeightAt : competitionFuel !== null ? economyHeightAt : undefined);
     });
     return wheelStates;
   }
@@ -408,7 +413,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
     stuntSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
     stuntFlip = (input.flipBackward ? 1 : 0) - (input.flipForward ? 1 : 0);
     const surfaceHeight = terrainHeightAt(chassis.position.x, chassis.position.z);
-    if (includeChallenge !== 'stunt' && chassis.position.y - surfaceHeight > 2.5 && !vehicle.wheelInfos.some(w => w.isInContact) && !bodyContact()) {
+    if (!stuntMode && chassis.position.y - surfaceHeight > 2.5 && !vehicle.wheelInfos.some(w => w.isInContact) && !bodyContact()) {
       chassis.vectorToLocalFrame(chassis.angularVelocity, localAngular);
       const pitch = (input.flipBackward ? 1 : 0) - (input.flipForward ? 1 : 0)
         + (input.brake ? .15 : 0) - (input.throttle ? .15 : 0);
@@ -465,7 +470,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
       return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularSpeed: chassis.angularVelocity.length(),
         wheels, bodyContact: hardContact,
         impact: contacts.reduce((peak, c) => Math.max(peak, Math.abs(c.getImpactVelocityAlongNormal())), 0),
-        clearance: chassis.position.y - (includeChallenge === 'stunt' ? stuntHeightAt(chassis.position.x, chassis.position.z) : competitionFuel !== null ? economyHeightAt(chassis.position.x, chassis.position.z) : 0) - spec.wheelRadius - suspension.rest };
+        clearance: chassis.position.y - (stuntMode ? jumpHeightAt(chassis.position.x, chassis.position.z) : competitionFuel !== null ? economyHeightAt(chassis.position.x, chassis.position.z) : 0) - spec.wheelRadius - suspension.rest };
     },
     getState(): VehiclePhysicsState {
       return { position: { ...chassis.position }, quaternion: { ...chassis.quaternion }, velocity: { ...chassis.velocity }, angularVelocity: { ...chassis.angularVelocity }, steering, transmission: transmission.getState(),ghostRemaining,
@@ -482,7 +487,7 @@ export function createPhysics(vehicleId: VehicleId = defaultVehicleId, sharedWor
       chassis.quaternion.set(state.quaternion.x, state.quaternion.y, state.quaternion.z, state.quaternion.w); chassis.quaternion.normalize();
       chassis.velocity.set(state.velocity.x, state.velocity.y, state.velocity.z);
       chassis.angularVelocity.set(state.angularVelocity.x, state.angularVelocity.y, state.angularVelocity.z);
-      if (includeChallenge === 'stunt') {
+      if (stuntMode) {
         chassis.quaternion.vmult(rightAxis, actualRight);
         if (Math.hypot(actualRight.x, actualRight.z) > 1e-5) stuntHeading = Math.atan2(-actualRight.z, actualRight.x);
         stuntSteer = stuntFlip = flightTicks = landingTime = lateralGrace = 0;

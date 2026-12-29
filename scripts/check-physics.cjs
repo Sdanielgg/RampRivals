@@ -183,7 +183,8 @@ for (const spec of vehicleList) {
   }
   const model = createVehicleModel(spec);
   assert.equal(model.wheels.length, testCar.vehicle.wheelInfos.length, `${spec.name}: model and physics have the same wheel count`);
-  model.wheels.forEach(wheel => {
+  model.wheels.forEach((wheel,i) => {
+    if (spec.id === 'bike' && i % 2 === 1) { assert.equal(wheel.children.length,0); return; }
     const size = new THREE.Box3().setFromObject(wheel).getSize(new THREE.Vector3());
     assert(Math.abs(size.y - spec.wheelRadius * 2) < 1e-6, `${spec.name}: visual tyre radius matches suspension raycasts`);
   });

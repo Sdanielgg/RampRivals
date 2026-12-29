@@ -13,7 +13,7 @@ const onServer = () => false;
 export default function Play() {
   const { car, course, address, code, mode } = useLocalSearchParams<{ car?: string; course?: string; address?: string; code?: string; mode?: string }>();
   const vehicle = isVehicleId(car) ? car : 'rally';
-  const track = course === 'trail' || course === 'race' || course === 'challenge' || course === 'stunt' ? course : 'garage';
+  const track = course === 'trail' || course === 'race' || course === 'challenge' || course === 'stunt' || course === 'city' ? course : 'garage';
   const { getAccessToken } = useAuth();
   const mounted = useSyncExternalStore(subscribe, onDevice, onServer);
   const [connection, setConnection] = useState<{room: Room; client: Client; onAdopt: () => void}>();

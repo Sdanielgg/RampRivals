@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
-import { createTreeGeometry, treeSpecies, type TreeSpecies } from './tree-geometry';
+import { createTreeGeometry, treeSpecies, type TreeSpecies, type TreeSeason } from './tree-geometry';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
 import { createImpostorBatch } from './tree-impostor';
 import { lodProfiles,type AdaptiveLodTier } from './adaptive-lod';
@@ -41,7 +41,7 @@ function expandTrees(geometry:THREE.BufferGeometry,items:StaticInstance[]){
   return expanded;
 }
 
-export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,trees:Record<TreeSpecies,StaticInstance[]>){
+export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,trees:Record<TreeSpecies,StaticInstance[]>,season:TreeSeason='summer'){
   const switches:((position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier)=>void)[]=[];
   function prepare(mesh:THREE.Mesh,species:TreeSpecies,wood:boolean){
     const material=mesh.material as THREE.MeshStandardMaterial;
@@ -53,7 +53,7 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
   }
   for(const species of treeSpecies){
     const items=trees[species];if(!items.length)continue;
-    const low=createTreeGeometry(species,false);
+    const low=createTreeGeometry(species,false,season);
     if(!instanced){
       // No hardware instancing: the distant mesh is still curved and branched,
       // and the batch keeps mobile memory within a reasonable bound.
@@ -65,7 +65,7 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
       }
       continue;
     }
-    const high=createTreeGeometry(species,true);
+    const high=createTreeGeometry(species,true,season);
     const nearMeshes:THREE.InstancedMesh[]=[],farMeshes:THREE.InstancedMesh[]=[];
     for(const [i,geometry] of [high.wood,high.leaves].entries()){
       const mesh=createInstancedBatch(names[species][i],geometry,items,.94);
@@ -80,7 +80,7 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
       mesh.castShadow=true;mesh.userData.treeLOD='low';mesh.userData.treeCount=items.length;
       prepare(mesh,species,i===0);farMeshes.push(mesh);
     }
-    const impostor=createImpostorBatch(names[species][1]+' (impostor)',species,[low.wood,low.leaves],items);
+    const impostor=createImpostorBatch(names[species][1]+' (impostor)',season==='autumn'?species+'-autumn':species,[low.wood,low.leaves],items);
     impostor.visible=false;impostor.count=0;group.add(impostor);
     const matrices=items.map((_,i)=>{const m=new THREE.Matrix4();farMeshes[0].getMatrixAt(i,m);return m;});
     const colors=items.map((_,i)=>{const c=new THREE.Color();farMeshes[0].getColorAt(i,c);return c;});

@@ -14,6 +14,7 @@ const courses = {
   race: { name: 'Circuito', description: 'Testa o teu carro nas curvas da serra.' },
   trail: { name: 'Todo-o-terreno', description: 'Enfrenta rampas e terrenos difíceis.' },
   challenge: { name: 'Desafio da Serra', description: '30 checkpoints contra o relógio.' },
+  city: { name: 'Cidade Néon', description: 'Corrida urbana noturna · 3 voltas · 6 saltos e cruzamentos.' },
   stunt: { name: 'Rota dos Cumes', description: '1,56 km por volta · 3 voltas · 6 saltos e 2 montes.' },
 };
 const subscribe = () => () => {};

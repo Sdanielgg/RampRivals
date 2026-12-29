@@ -90,6 +90,7 @@
     "test:reconnection": "npm run server:build && node scripts/check-reconnection.cjs",
     "test:challenge": "node scripts/check-challenge.cjs",
     "test:stunt-course": "node scripts/check-stunt-course.cjs",
+    "test:city": "node scripts/check-city-course.cjs",
     "test:stunt-landing": "node scripts/check-stunt-landing.cjs",
     "test:stunt-particles": "node scripts/check-stunt-particles.cjs",
     "test:auth": "npm run server:build && node scripts/check-auth.cjs",

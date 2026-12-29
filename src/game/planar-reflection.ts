@@ -5,6 +5,8 @@ import { postProfiles, type PostProcessingTier } from './adaptive-post-processin
 import { seededRandom } from './visual-theme';
 import type { ProceduralTextures } from './procedural-textures';
 import { stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } from './stunt-surfaces';
+import { cityBounds } from './city-course';
+import { createCityReflectionSurface,cityReflectionHeight } from './city-reflection';
 
 export const reflectionZones = [
   { x: 0, z: 0, range: 34 },
@@ -13,7 +15,8 @@ export const reflectionZones = [
 export const reflectionSize = { width: 384, height: 256 } as const;
 
 const puddleZones = stuntPuddles.map(puddle => ({ ...puddleCenter(puddle), range: 48 }));
-export function reflectionNear(x: number, z: number, stunt = false) {
+export function reflectionNear(x: number, z: number, stunt: boolean|'city' = false) {
+  if(stunt==='city')return x>=cityBounds.minX-10&&x<=cityBounds.maxX+10&&z>=cityBounds.minZ-10&&z<=cityBounds.maxZ+10;
   return (stunt ? puddleZones : reflectionZones).some(zone => Math.hypot(x - zone.x, z - zone.z) < zone.range);
 }
 
@@ -98,6 +101,9 @@ const shader = {
     waterRoughness: { value: null },
     waterOffset: { value: new THREE.Vector2() },
     waterMode: { value: 0 },
+    cityWetMask:{value:null},
+    cityBounds:{value:new THREE.Vector4(cityBounds.minX,cityBounds.minZ,cityBounds.maxX-cityBounds.minX,cityBounds.maxZ-cityBounds.minZ)},
+    reflectionTexel:{value:new THREE.Vector2(1/reflectionSize.width,1/reflectionSize.height)},
     ...THREE.UniformsLib.fog,
   },
   vertexShader: `
@@ -126,6 +132,9 @@ const shader = {
     uniform sampler2D waterRoughness;
     uniform vec2 waterOffset;
     uniform float waterMode;
+    uniform sampler2D cityWetMask;
+    uniform vec4 cityBounds;
+    uniform vec2 reflectionTexel;
     varying vec4 vUv;
     varying vec3 vWorldPosition;
     varying float vStrength;
@@ -135,10 +144,27 @@ const shader = {
       #include <logdepthbuf_fragment>
       vec3 eye = normalize(cameraPosition - vWorldPosition);
       float fresnel = pow(1.0 - clamp(eye.y, 0.0, 1.0), 2.0);
-      vec3 reflected = texture2DProj(tDiffuse, vUv).rgb;
-      float alpha = (0.32 + 0.46 * fresnel) * vStrength;
-      vec3 reflectionColor = mix(reflected, reflected * color, 0.18);
-      if (waterMode > 0.5) {
+      float alpha;
+      vec3 reflectionColor;
+      if(waterMode>1.5){
+        vec2 wetUv=(vWorldPosition.xz-cityBounds.xy)/cityBounds.zw;
+        float wet=texture2D(cityWetMask,clamp(wetUv,0.0,1.0)).r;
+        if(wet<0.015)discard;
+        vec2 surfaceUv=vWorldPosition.xz/4.8;
+        vec2 ripple=(texture2D(waterNormal,surfaceUv+waterOffset).xy*2.0-1.0)*0.45;
+        float rough=texture2D(waterRoughness,surfaceUv).g;
+        vec2 rawProj=vUv.xy/max(vUv.w,0.0001);
+        float border=smoothstep(0.0,0.045,min(min(rawProj.x,rawProj.y),min(1.0-rawProj.x,1.0-rawProj.y)));
+        vec2 proj=clamp(rawProj+ripple*0.018,vec2(0.002),vec2(0.998));
+        vec2 blur=reflectionTexel*vec2(1.3,2.4)*(0.65+rough*0.85);
+        reflectionColor=texture2D(tDiffuse,proj).rgb*0.44;
+        reflectionColor+=(texture2D(tDiffuse,proj+vec2(blur.x,0.0)).rgb+texture2D(tDiffuse,proj-vec2(blur.x,0.0)).rgb)*0.14;
+        reflectionColor+=(texture2D(tDiffuse,proj+vec2(0.0,blur.y)).rgb+texture2D(tDiffuse,proj-vec2(0.0,blur.y)).rgb)*0.14;
+        float nv=clamp(dot(eye,normalize(vec3(ripple.x,1.0,ripple.y))),0.0,1.0);
+        float waterFresnel=0.0204+0.9796*pow(1.0-nv,5.0);
+        alpha=(0.20+0.68*waterFresnel)*wet*border*mix(0.75,1.0,rough);
+        if(alpha<0.008)discard;
+      } else if (waterMode > 0.5) {
         vec2 p = vWorldPosition.xz;
         vec2 surfaceUv = p / 3.2 + vec2(0.22 * sin(p.y * 0.19 + p.x * 0.037), 0.22 * sin(p.x * 0.17 - p.y * 0.041));
         vec2 ripple = (texture2D(waterNormal, surfaceUv + waterOffset).xy * 2.0 - 1.0) * 0.75;
@@ -150,13 +176,17 @@ const shader = {
         // The same roughness map controls a small, bounded blur of the mirror.
         // Five taps only on water pixels keep the existing single reflection pass.
         float microRoughness = texture2D(waterRoughness, surfaceUv).g * 0.15;
-        vec2 blur = vec2(1.0 / 384.0, 1.0 / 256.0) * (0.45 + microRoughness * 11.0);
+        vec2 blur = reflectionTexel * (0.45 + microRoughness * 11.0);
         reflectionColor = texture2D(tDiffuse, proj).rgb * 0.46;
         reflectionColor += texture2D(tDiffuse, proj + vec2(blur.x, 0.0)).rgb * 0.135;
         reflectionColor += texture2D(tDiffuse, proj - vec2(blur.x, 0.0)).rgb * 0.135;
         reflectionColor += texture2D(tDiffuse, proj + vec2(0.0, blur.y)).rgb * 0.135;
         reflectionColor += texture2D(tDiffuse, proj - vec2(0.0, blur.y)).rgb * 0.135;
         alpha = (0.10 + 0.90 * waterFresnel) * vStrength;
+      } else {
+        vec3 reflected=texture2DProj(tDiffuse,vUv).rgb;
+        alpha=(0.32+0.46*fresnel)*vStrength;
+        reflectionColor=mix(reflected,reflected*color,0.18);
       }
       gl_FragColor = vec4(reflectionColor, alpha);
       #include <tonemapping_fragment>
@@ -169,7 +199,8 @@ const shader = {
 export function createPlanarReflection(textures?: ProceduralTextures) {
   const geometry = reflectionGeometry();
   const puddleGeometry = stuntReflectionGeometry();
-  let stuntActive = false;
+  let stuntActive:boolean|'city' = false;
+  let citySurface:ReturnType<typeof createCityReflectionSurface>|undefined;
   const reflector = new Reflector(geometry, {
     color: '#c4d6db', textureWidth: reflectionSize.width, textureHeight: reflectionSize.height,
     clipBias: .002, multisample: 0, shader,
@@ -195,15 +226,18 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
 
   let enabled = true; let supported = true; let near = false;
   let lastRender = -Infinity; let checked = false;
+  let quality:PostProcessingTier=0;
   const renderMirror = reflector.onBeforeRender;
   reflector.onBeforeRender = function (renderer, scene, camera, geo, mat, group) {
     if (!enabled || !supported || !near) return;
     const now = Date.now();
     // At most 30 reflection renders per second, only while a reflective patch is nearby.
-    if (now - lastRender < 32) return;
+    const interval=stuntActive==='city'?[46,64,82][quality]:32;
+    if (now - lastRender < interval) return;
     const currentTarget = renderer.getRenderTarget();
     const currentXr = renderer.xr.enabled;
     const currentShadowUpdate = renderer.shadowMap.autoUpdate;
+    const hiddenRain:THREE.Object3D[]=[];
     try {
       if (!checked) {
         checked = true;
@@ -216,6 +250,9 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
       }
       if (!supported) { reflector.visible = false; return; }
       lastRender = now;
+      // Rain already appears in the main view; the mirror does not render a
+      // second particle batch from an inverted camera under the street.
+      if(stuntActive==='city')scene.traverseVisible(o=>{if(o.userData.isRainParticle){hiddenRain.push(o);o.visible=false;}});
       renderMirror.call(reflector, renderer, scene, camera, geo, mat, group);
     } catch {
       // A device without a compatible framebuffer still has the original playable surface.
@@ -224,16 +261,22 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
       renderer.shadowMap.autoUpdate = currentShadowUpdate;
       renderer.setRenderTarget(currentTarget);
       reflector.visible = false;
-    }
+    } finally {hiddenRain.forEach(o=>{o.visible=true;});}
   };
   function updateVisibility() { reflector.visible = enabled && supported && near; }
   return {
     mesh: reflector,
-    update(position: THREE.Vector3, stunt = false, dt = 1/60) {
+    update(position: THREE.Vector3, stunt: boolean|'city' = false, dt = 1/60) {
       if(stunt!==stuntActive){
-        stuntActive=stunt;reflector.geometry=stunt?puddleGeometry:geometry;
-        reflector.position.y=stunt?stuntWaterLevel:.017;
-        material.uniforms.waterMode.value=stunt&&waterMaps?1:0;
+        stuntActive=stunt;
+        if(stunt==='city'){
+          citySurface??=createCityReflectionSurface();reflector.geometry=citySurface.geometry;
+          reflector.position.y=cityReflectionHeight;material.uniforms.cityWetMask.value=citySurface.mask;
+          material.uniforms.waterMode.value=2;
+        }else{
+          reflector.geometry=stunt?puddleGeometry:geometry;reflector.position.y=stunt?stuntWaterLevel:.017;
+          material.uniforms.waterMode.value=stunt&&waterMaps?1:0;
+        }
         lastRender=-Infinity;
       }
       if(stunt && waterMaps && enabled){
@@ -244,12 +287,12 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
       near=reflectionNear(position.x,position.z,stunt);updateVisibility();
     },
     setQuality(tier:PostProcessingTier){
-      const p=postProfiles[tier];
+      quality=tier;const p=postProfiles[tier];
       if(target.width===p.reflectionWidth&&target.height===p.reflectionHeight)return;
-      target.setSize(p.reflectionWidth,p.reflectionHeight);checked=false;lastRender=-Infinity;
+      target.setSize(p.reflectionWidth,p.reflectionHeight);material.uniforms.reflectionTexel.value.set(1/p.reflectionWidth,1/p.reflectionHeight);checked=false;lastRender=-Infinity;
     },
     setReduced(reduced: boolean) { enabled = !reduced; lastRender = -Infinity; updateVisibility(); },
-    dispose() { reflector.dispose(); geometry.dispose(); puddleGeometry.dispose(); },
+    dispose() { reflector.dispose(); geometry.dispose(); puddleGeometry.dispose(); citySurface?.dispose(); },
   };
 }
 

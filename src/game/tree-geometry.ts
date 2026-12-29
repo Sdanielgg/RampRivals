@@ -81,12 +81,13 @@ function lobe(builder:TreeBuilder,center:Point,scale:Point,yaw:number,color:THRE
   builder.append(geo,color,seed);
 }
 
-export function createTreeGeometry(species:TreeSpecies,high:boolean){
+export type TreeSeason='summer'|'autumn';
+export function createTreeGeometry(species:TreeSpecies,high:boolean,season:TreeSeason='summer'){
   const wood=new TreeBuilder(),leaves=new TreeBuilder();
   const seed=610+treeSpecies.indexOf(species)*113,rand=seededRandom(seed);
   const pale=species==='birch';
   const bark=new THREE.Color(pale?'#c3c0ac':species==='oak'?'#66503b':'#70543b');
-  const palette=(species==='pine'?['#355b38','#41683c','#517748','#5c8050']:
+  const palette=(season==='autumn'&&species!=='pine'?(species==='oak'?['#c86d2b','#df932e','#a9472a','#e5b34a']:species==='birch'?['#f0c750','#d7a63b','#e49933','#b7742d']:['#d39b39','#e1b641','#ba622a','#d88131']):species==='pine'?['#355b38','#41683c','#517748','#5c8050']:
     species==='oak'?['#466d38','#5b7c3d','#729247','#517a42']:
     species==='birch'?['#72984a','#8eaa56','#9cb367','#668b49']:
     ['#648849','#78994c','#5f874b','#879f56']).map(c=>new THREE.Color(c));

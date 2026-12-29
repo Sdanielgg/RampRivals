@@ -7,13 +7,14 @@ export const skyPalette = { horizon: RallyLook.sky, zenith: '#84b7cf', sunlight:
 
 // Two coherent atmospheric profiles: default Sierra scenery and the clear Cumes day.
 export const skyProfiles = {
-  serra: { ...skyPalette, gradientHeight: .8, haloStrength: .36, cloudAmount: 1 },
-  stunt: { horizon: '#82c6ee', zenith: '#287cc7', sunlight: '#fffae7', ground: '#52624b', gradientHeight: .52, haloStrength: .19, cloudAmount: .31 },
+  serra: { ...skyPalette, gradientHeight: .8, haloStrength: .36, cloudAmount: 1, diskRadius:skySun.angularRadius,haloRadius:skySun.haloRadius,radiance:hdrSkySettings.sunRadiance },
+  stunt: { horizon: '#82c6ee', zenith: '#287cc7', sunlight: '#fffae7', ground: '#52624b', gradientHeight: .52, haloStrength: .19, cloudAmount: .31, diskRadius:skySun.angularRadius,haloRadius:skySun.haloRadius,radiance:hdrSkySettings.sunRadiance },
+  city: { horizon:'#24354e',zenith:'#080d20',sunlight:'#aebfdf',ground:'#30303d',gradientHeight:.60,haloStrength:.024,cloudAmount:.035,diskRadius:.009,haloRadius:.035,radiance:1.2 },
 } as const;
 export type SkyProfileId = keyof typeof skyProfiles;
 const profileColors = Object.fromEntries(Object.entries(skyProfiles).map(([id,p])=>[id,{
   horizon:new THREE.Color(p.horizon),zenith:new THREE.Color(p.zenith),sunlight:new THREE.Color(p.sunlight),ground:new THREE.Color(p.ground),
-  solarRadiance:new THREE.Color(p.sunlight).multiplyScalar(hdrSkySettings.sunRadiance),
+  solarRadiance:new THREE.Color(p.sunlight).multiplyScalar(p.radiance),
 }])) as Record<SkyProfileId,{horizon:THREE.Color;zenith:THREE.Color;sunlight:THREE.Color;ground:THREE.Color;solarRadiance:THREE.Color}>;
 const sun = new THREE.Vector3(...sunOffset).normalize();
 
@@ -31,8 +32,8 @@ export function sampleHdrSky(direction: THREE.Vector3, color = new THREE.Color()
   if (direction.y < 0) color.copy(horizon).lerp(ground, THREE.MathUtils.smoothstep(-direction.y, 0, .35));
   else color.copy(horizon).lerp(zenith, THREE.MathUtils.smoothstep(direction.y, 0, settings.gradientHeight));
   const angle = direction.distanceTo(sun);
-  const glow = (1 - THREE.MathUtils.smoothstep(angle, skySun.angularRadius, skySun.haloRadius)) * settings.haloStrength;
-  const disk = 1 - THREE.MathUtils.smoothstep(angle, skySun.angularRadius * .92, skySun.angularRadius * 1.08);
+  const glow = (1 - THREE.MathUtils.smoothstep(angle, settings.diskRadius, settings.haloRadius)) * settings.haloStrength;
+  const disk = 1 - THREE.MathUtils.smoothstep(angle, settings.diskRadius * .92, settings.diskRadius * 1.08);
   // Sun pixels store radiance well above 1.0; this is a real linear HDR image, not LDR.
   return color.lerp(sunlight, glow).lerp(solarRadiance, disk).multiplyScalar(hdrSkySettings.intensity);
 }

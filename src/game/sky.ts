@@ -97,5 +97,6 @@ export function applySkyProfile(sky:ReturnType<typeof createSky>, profile:SkyPro
   uniforms.horizon.value.set(p.horizon);uniforms.zenith.value.set(p.zenith);uniforms.sunlight.value.set(p.sunlight);
   uniforms.gradientHeight.value=p.gradientHeight;uniforms.haloStrength.value=p.haloStrength;
   uniforms.cloudAmount.value=reduced?0:p.cloudAmount;
+  uniforms.diskRadius.value=p.diskRadius;uniforms.haloRadius.value=p.haloRadius;
   uniforms.hdrImage.value=image;uniforms.hdrEnabled.value=image?1:0;
 }

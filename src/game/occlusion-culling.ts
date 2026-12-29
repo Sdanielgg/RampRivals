@@ -92,7 +92,7 @@ export function collectOcclusionCandidates(root:THREE.Object3D){
   const result:Candidate[]=[];root.updateWorldMatrix(true,true);
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh)||object.userData.spatialSector===undefined||object.layers.mask!==1) return;
-    if(object.userData.plantKind===undefined&&object.userData.treeLOD===undefined&&
+    if(object.userData.cityScenery!==true&&object.userData.plantKind===undefined&&object.userData.treeLOD===undefined&&
       !['Pinheiros low-poly','Troncos instanciados','Copas instanciadas','Vegetação rasteira','Matos baixos','Blocos de granito','Lajes de xisto','Arenito erodido','Bosques do horizonte','Rochedos distantes'].some(name=>object.name.startsWith(name+' / ')||object.name.startsWith(name+' ')))return;
     if(object instanceof THREE.InstancedMesh){if(!object.boundingBox)object.computeBoundingBox();}
     else if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();

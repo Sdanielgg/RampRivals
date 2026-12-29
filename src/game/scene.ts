@@ -12,8 +12,10 @@ import { createChallengeScene } from './challenge-scene';
 import { createChallengeRun, localCourse, type LocalCourseId } from './challenge-run';
 import { createStuntScene } from './stunt-scene';
 import { createStuntParticles } from './stunt-particles';
-import { stuntHeightAt, stuntBakeBounds } from './stunt-course';
-import { challengeHeightAt, challengeInTunnel, challengeTunnel } from './challenge-course';
+import { stuntBakeBounds } from './stunt-course';
+import { createCityScene } from './city-scene';
+import { cityBounds } from './city-course';
+import { challengeInTunnel, challengeTunnel } from './challenge-course';
 import { createPrediction } from './prediction';
 import { networkTiming } from './network-config';
 import { createCircuitMarkers } from './circuit-race-scene';
@@ -40,7 +42,7 @@ import { createAdaptiveShadowResolution,applyShadowResolution } from './adaptive
 import { createAdaptiveLOD } from './adaptive-lod';
 import { createAdaptivePostProcessing } from './adaptive-post-processing';
 
-const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{}};
+const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{},city:{}};
 
 export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: VehicleId = defaultVehicleId) {
   // Native GL has no DOM canvas. Three only needs this small surface adapter.
@@ -62,6 +64,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const atmosphere = createAtmosphereNoise();
   const hdri = createHdrEnvironment(renderer); scene.environment = hdri?.environment ?? null;
   let stuntHdri:ReturnType<typeof createHdrEnvironment>|undefined;
+  let cityHdri:ReturnType<typeof createHdrEnvironment>|undefined;
   const sky = createSky(atmosphere, hdri?.image ?? null); scene.add(sky);
   const textures = createProceduralTextures(renderer.capabilities.isWebGL2&&renderer.capabilities.maxTextureSize>=512);
   const gpuInstancing = supportsGPUInstancing(renderer);
@@ -73,7 +76,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const motionBlur = createMotionBlur(renderer);
   motionBlur.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   const raceTrack = createRaceTrack(textures, gpuInstancing); scene.add(raceTrack);
-  let challengeScene: ReturnType<typeof createChallengeScene> | ReturnType<typeof createStuntScene> | null = null;
+  let challengeScene: ReturnType<typeof createChallengeScene> | ReturnType<typeof createStuntScene> | ReturnType<typeof createCityScene> | null = null;
   let challenge = createChallengeRun(sessionBestTimes.challenge);
   let reducedGraphics = false;
   let circuitMarkers: ReturnType<typeof createCircuitMarkers> | null = null;
@@ -210,7 +213,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const noInputs: InputCommand[] = [];
   const frameInfo = { ghostRemaining:0,speed: 0, engineSpeed: 0, reverse: false, throttle: false, gear: undefined as number | undefined, shiftGain: undefined as number | undefined, challenge: challenge.status(), networkInputs: noInputs };
   function liftAboveTerrain(position: THREE.Vector3) {
-    position.y = Math.max(position.y, (challengeScene ? (challenge.status().courseId === 'stunt' ? stuntHeightAt(position.x,position.z) : challengeHeightAt(position.x, position.z)) : terrainHeightAt(position.x, position.z)) + 1.2);
+    position.y = Math.max(position.y, (challengeScene ? localCourse(challenge.status().courseId).heightAt(position.x,position.z) : terrainHeightAt(position.x, position.z)) + 1.2);
   }
   function disposeObjects(objects: THREE.Object3D[], extraMaterials: THREE.Material[] = []) {
     const geometries = new Set<THREE.BufferGeometry>(); const materials = new Set<THREE.Material>(extraMaterials);
@@ -230,22 +233,24 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   function removeModel(model: ReturnType<typeof createVehicleModel>) {
     const objects = [model.body, ...model.wheels]; scene.remove(...objects); disposeObjects(objects);
   }
-  function applyCourseWeather(stunt:boolean) {
-    if(stunt&&stuntHdri===undefined)stuntHdri=createHdrEnvironment(renderer,'stunt');
-    const selected=stunt?stuntHdri:hdri;
+  function applyCourseWeather(stunt:boolean|'city') {
+    if(stunt===true&&stuntHdri===undefined)stuntHdri=createHdrEnvironment(renderer,'stunt');
+    if(stunt==='city'&&cityHdri===undefined)cityHdri=createHdrEnvironment(renderer,'city');
+    const selected=stunt==='city'?cityHdri:stunt?stuntHdri:hdri;
     const weather=courseWeather(stunt,reducedGraphics);
-    applySkyProfile(sky,stunt?'stunt':'serra',selected?.image??null,reducedGraphics);
+    applySkyProfile(sky,stunt==='city'?'city':stunt?'stunt':'serra',selected?.image??null,reducedGraphics);
     scene.environment=reducedGraphics?null:selected?.environment??null;
     fog.color.set(weather.fogColor);fog.density=weather.fogDensity;
     renderer.setClearColor(weather.fogColor);
-    sun.color.set(weather.sunColor);sun.intensity=weather.sunIntensity;hemisphere.color.set(weather.hemiSky);
+    sun.color.set(weather.sunColor);sun.intensity=weather.sunIntensity;hemisphere.color.set(weather.hemiSky);hemisphere.groundColor.set(weather.hemiGround);hemisphere.intensity=weather.hemiIntensity;
     bloom.setMistScale(weather.mistScale);
+    bloom.setCityMist(stunt==='city'&&challengeScene&&'lighting' in challengeScene?challengeScene.lighting.lightmap:null);
     camera.far=weather.far;camera.updateProjectionMatrix();
   }
   function releaseChallenge() {
     surfaceParticles.clear();
     if (!challengeScene) return;
-    scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;refreshChallengeSectors=null;challengeOcclusion=null;
+    scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); if('lighting' in challengeScene){challengeScene.lighting.dispose();challengeScene.surfaceMaps.dispose();} challengeScene = null;refreshChallengeSectors=null;challengeOcclusion=null;
     applyCourseWeather(false);
     landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = true;
     decoration.visible = !reducedGraphics;
@@ -349,7 +354,9 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     const blocked = run.phase === 'countdown' || run.phase === 'finished';
     let telemetry = onlineSession ? renderOnline() : physics.step(dt, blocked ? blockedControls : controls, gearing,false,blocked);
     if(!onlineSession){
-      if(!blocked&&physics.isWrecked()&&recoverLocal())telemetry=physics.getTelemetry();
+      const p=physics.chassis.position;
+      const outsideCity=!!challengeScene&&run.courseId==='city'&&(p.x<cityBounds.minX-20||p.x>cityBounds.maxX+20||p.z<cityBounds.minZ-20||p.z>cityBounds.maxZ+20);
+      if(!blocked&&(physics.isWrecked()||outsideCity)&&recoverLocal())telemetry=physics.getTelemetry();
       frameInfo.ghostRemaining=physics.ghostRemaining();carModel.setGhostRemaining(frameInfo.ghostRemaining);
     }
     carModel.setBrakeLights(!blocked && controls.brake);
@@ -423,14 +430,16 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         bloom.setQuality(postTier);reflections.setQuality(postTier);
       }else postQuality.pause();
       refreshChallengeSectors?.();
+      if(challengeScene&&'updateLights' in challengeScene)challengeScene.updateLights(carModel.body.position,carModel.body.quaternion,reducedGraphics);
+      if(challengeScene&&'rain' in challengeScene)challengeScene.rain.advance(dt,reducedGraphics,adaptiveLOD.tier);
       atmosphere.advance(dt);
       // Emergency lights are cosmetic and use the same time for all rendering passes.
       const lightTime=Date.now()/1000;
       carModel.setEmergencyTime?.(lightTime,reducedGraphics);
       for(const entry of remoteModels.values())entry.model.setEmergencyTime?.(lightTime,reducedGraphics);
-      reflections.update(carModel.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt);
+      reflections.update(carModel.body.position,challengeScene&&challenge.status().courseId==='city'?'city':!!challengeScene&&challenge.status().courseId==='stunt',dt);
       const occlusion=challengeOcclusion??baseOcclusion;
-      const atlas=challengeScene?(challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;
+      const atlas=challengeScene?('lighting' in challengeScene?challengeScene.lighting.occlusion:challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;
       try {
         occlusion.apply(camera);
         renderAdaptiveFrame(renderer,{width,height},scale,resizeWorld,
@@ -458,8 +467,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
       reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
       surfaceParticles.setReduced(reduced);
-      decoration.visible = !reduced && !(challengeScene && challenge.status().courseId === 'stunt');
-      applyCourseWeather(!!challengeScene && challenge.status().courseId==='stunt');
+      decoration.visible = !reduced && !(challengeScene && challenge.status().courseId !== 'challenge');
+      applyCourseWeather(challengeScene&&challenge.status().courseId==='city'?'city':!!challengeScene&&challenge.status().courseId==='stunt');
       for (const name of ['Vegetação rasteira']) {
         const detail = landscape.scenery.getObjectByName(name); if (detail) detail.visible = !reduced;
       }
@@ -523,24 +532,30 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (onlineSession) return;
       this.setVehicle(id, 'garage'); physics.dispose();
       challenge = createChallengeRun(sessionBestTimes[courseId], courseId);
-      physics = createPhysics(id, undefined, courseId === 'stunt' ? 'stunt' : true);
+      physics = createPhysics(id, undefined, courseId === 'city' ? 'city' : courseId === 'stunt' ? 'stunt' : true);
       physics.reset(localCourse(courseId).spawn); frameInfo.challenge = challenge.start(id);
-      challengeScene = courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures);
+      const urbanScene=courseId==='city'?createCityScene(textures,gpuInstancing):null;
+      challengeScene = urbanScene ?? (courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures));
       scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
       if(courseId==='stunt'){
         const occluders=stuntOccluders(challengeScene.group);
         refreshChallengeSectors=sectorizeScenery(challengeScene.group,stuntSectorSize).refresh;
         challengeOcclusion=createOcclusionCulling(occluders,collectOcclusionCandidates(challengeScene.group));
       }
-      applyCourseWeather(courseId==='stunt');
-      const courseCasters = collectStaticCasters(challengeScene.group);
-      const lighting = courseId === 'stunt'
-        ? (stuntLighting ??= createBakedLighting(courseCasters, 'stunt', stuntBakeBounds))
-        : (challengeLighting ??= createBakedLighting([...baseCasters, ...courseCasters], 'challenge'));
-      courseCasters.forEach(mesh => { mesh.castShadow = false; });
-      staticReceivers.forEach(root => applyBakedLighting(root, lighting));
-      applyBakedLighting(challengeScene.group, lighting);
-      if (courseId === 'stunt') {
+      applyCourseWeather(courseId==='city'?'city':courseId==='stunt');
+      if(urbanScene){
+        challengeOcclusion=urbanScene.cityOcclusion;refreshChallengeSectors=urbanScene.refresh;
+        urbanScene.updateLights(carModel.body.position,carModel.body.quaternion,reducedGraphics);
+      }else{
+        const courseCasters = collectStaticCasters(challengeScene.group);
+        const lighting = courseId === 'stunt'
+          ? (stuntLighting ??= createBakedLighting(courseCasters, 'stunt', stuntBakeBounds))
+          : (challengeLighting ??= createBakedLighting([...baseCasters, ...courseCasters], 'challenge'));
+        courseCasters.forEach(mesh => { mesh.castShadow = false; });
+        staticReceivers.forEach(root => applyBakedLighting(root, lighting));
+        applyBakedLighting(challengeScene.group, lighting);
+      }
+      if (courseId !== 'challenge') {
         landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = decoration.visible = false;
       }
       snapCamera = true; orbit.cancel();
@@ -568,8 +583,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       refreshChallengeSectors=null;challengeOcclusion=null;disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
-      baseLighting.dispose(); challengeLighting?.dispose(); stuntLighting?.dispose();
-      scene.environment = null; hdri?.dispose(); stuntHdri?.dispose(); atmosphere.dispose(); textures.dispose(); renderer.dispose(); physics.dispose();
+      baseLighting.dispose(); challengeLighting?.dispose(); stuntLighting?.dispose(); if(challengeScene&&'lighting' in challengeScene){challengeScene.lighting.dispose();challengeScene.surfaceMaps.dispose();}
+      scene.environment = null; hdri?.dispose(); stuntHdri?.dispose(); cityHdri?.dispose(); atmosphere.dispose(); textures.dispose(); renderer.dispose(); physics.dispose();
     },
   };
 }

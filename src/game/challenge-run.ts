@@ -1,8 +1,9 @@
 import { challengeCourse, challengeGates, challengeHeightAt, challengeSpawn } from './challenge-course';
 import { stuntCourse, stuntGates, stuntHeightAt, stuntSpawn } from './stunt-course';
+import { cityCourse,cityGates,cityHeightAt,citySpawn } from './city-course';
 import { defaultVehicleId,type VehicleId } from './vehicles';
 
-export type LocalCourseId = 'challenge' | 'stunt';
+export type LocalCourseId = 'challenge' | 'stunt' | 'city';
 type Position = { x: number; y: number; z: number };
 export type ChallengeStatus = {
   courseId: LocalCourseId; courseName: string; lap: number; laps: number;
@@ -18,6 +19,7 @@ export function formatRaceTime(seconds: number) {
   return `${minutes}:${secs}.${(ticks % 100).toString().padStart(2, '0')}`;
 }
 export function localCourse(id: LocalCourseId) {
+  if(id==='city')return { ...cityCourse,gates:cityGates,spawn:citySpawn,heightAt:cityHeightAt,gateClearance:20 };
   return id === 'stunt'
     ? { ...stuntCourse, gates: stuntGates, spawn: stuntSpawn, heightAt: stuntHeightAt, gateClearance: 20 }
     : { ...challengeCourse, laps: 1, gates: challengeGates, spawn: challengeSpawn, heightAt: challengeHeightAt, gateClearance: 4 };

@@ -27,6 +27,8 @@ const scattering = `
   uniform sampler2D sunAtlas;
   uniform sampler2D noiseMap;
   uniform float mistScale;
+  uniform float cityMistEnabled;
+  uniform sampler2D cityMistLights;
   uniform int raySteps;
   uniform vec2 wind;
   uniform mat4 inverseProjection;
@@ -61,6 +63,7 @@ const scattering = `
     // Broad forward scattering towards the same sun used by baked and dynamic lighting.
     float phase = 0.38 + 0.62 * pow(max(0.0, dot(rayWorld, lightDirection)), 2.0);
     float light = 0.0;
+    vec3 cityScatter=vec3(0.0);
     float transmittance = 1.0;
     // Smaller steps nearby retain the shape of the tree and gantry light shafts.
     for (int i = 0; i < steps; i++) {
@@ -74,14 +77,25 @@ const scattering = `
       float mist = texture2D(noiseMap, (p.xz + p.y * vec2(0.4, -0.17)) * 0.018 + wind * 2.0).g;
       float density = 0.026 * mistScale * exp(-max(0.0, p.y) / 11.0) * smoothstep(-0.2, 1.1, p.y)
         * mix(0.50, 1.60, mist);
-      float extinction = 1.0 - exp(-density * (to - from));
-      light += transmittance * extinction * sunlight(p);
-      transmittance *= 1.0 - extinction;
+      if(cityMistEnabled>0.5){
+        // Wet night air: denser near the road, thinning above the canopy.
+        density=0.032*exp(-max(0.0,p.y)/7.0)*smoothstep(-0.2,0.6,p.y)*mix(0.55,1.50,mist);
+        float extinction=1.0-exp(-density*(to-from));
+        vec2 uv=clamp((p.xz-atlasBounds.xy)/atlasBounds.zw,0.0,1.0);
+        vec3 lamps=texture2D(cityMistLights,uv).rgb;
+        float lampHeight=1.0-smoothstep(6.0,20.0,p.y);
+        cityScatter+=transmittance*extinction*(vec3(0.10,0.18,0.31)+lamps*lampHeight*1.25);
+        transmittance*=1.0-extinction;
+      }else{
+        float extinction = 1.0 - exp(-density * (to - from));
+        light += transmittance * extinction * sunlight(p);
+        transmittance *= 1.0 - extinction;
+      }
     }
     // The sky shader already includes haze; avoid clipping the actual solar disc.
     float skyFade = mix(1.0, 0.32, smoothstep(0.96, 1.0, depth));
     // Pack local ambient occlusion into alpha, so it shares the volume buffer.
-    gl_FragColor = vec4(vec3(1.0, 0.83, 0.57) * light * phase * skyFade, screenAmbientOcclusion(vUv));
+    gl_FragColor = vec4((cityMistEnabled>0.5?cityScatter:vec3(1.0, 0.83, 0.57)*light*phase)*skyFade, screenAmbientOcclusion(vUv));
   }
 `;
 
@@ -109,7 +123,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
       inverseProjection: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() },
       atlasBounds: { value: new THREE.Vector4(bakeBounds.minX, bakeBounds.minZ,
         bakeBounds.maxX - bakeBounds.minX, bakeBounds.maxZ - bakeBounds.minZ) },
-      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},raySteps:{value:volumetricSettings.steps},
+      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},cityMistEnabled:{value:0},cityMistLights:{value:null},raySteps:{value:volumetricSettings.steps},
     },
     vertexShader: vertex, fragmentShader: scattering, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -129,6 +143,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
   return {
     setQuality(next:PostProcessingTier){tier=next;march.uniforms.raySteps.value=postProfiles[tier].raySteps;},
     setMistScale(scale:number){march.uniforms.mistScale.value=THREE.MathUtils.clamp(scale,0,1.5);},
+    setCityMist(lightmap:THREE.Texture|null){march.uniforms.cityMistEnabled.value=lightmap?1:0;march.uniforms.cityMistLights.value=lightmap;},
     prepare(mask: THREE.WebGLRenderTarget, camera: THREE.Camera, atlas: THREE.Texture) {
       ready = false;
       if (!supported) return;

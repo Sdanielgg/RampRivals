@@ -39,7 +39,7 @@ async function main() {
   const displayed=text(Hud({online}));for(const expected of ['3 / 15','440','0.0 / 18','2 × 360°','50 pendente','10 moedas a guardar','Sem combustível','4 /13'])assert(displayed.includes(expected),`HUD exposes ${expected}: ${displayed}`);
   assert(text(Hud({online:{...online,tournament:{...online.tournament,phase:'countdown',countdown:2.1}}})).includes('Partida em 3'));
   const compact=text(Hud({online,compact:true}));for(const expected of ['440 moedas','0.0/18 L','3 / 15','50 pendente'])assert(compact.includes(expected),`Compact HUD exposes ${expected}`);
-  const Guide=load('components/mode-instructions').default;const help=text(Guide());for(const mode of ['Condução livre','Desafio da Serra','Competição','30 checkpoints','5 segundos','15','360°','individuais'])assert(help.includes(mode));
+  const Guide=load('components/mode-instructions').default;const help=text(Guide());for(const mode of ['Condução livre','Desafio da Serra','Competição','30 checkpoints','Renascer não acrescenta tempo','Cidade Néon','15','360°','individuais'])assert(help.includes(mode));
   for(const file of ['hooks/use-game-feedback','hooks/use-game-feedback.web']) {
     let pulses=[];let cleanups=[];
     const navDescriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator');

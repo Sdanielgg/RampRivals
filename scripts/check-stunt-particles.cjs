@@ -70,6 +70,16 @@ for(let i=0;i<100;i++)fx.update(1/60,air,velocity,right);
 assert.equal(fx.counts().total,0,'Particles disappear after their lifetime');
 assert.equal(fx.points.visible,false);
 fx.dispose();
+// A motorcycle has two rendered tyres but four shared physical contacts.
+// New particles originate at the visual axle midpoint, not invisible wheels.
+const bikeSpray=createStuntParticles(9);
+const bikeContacts=Array.from({length:4},(_,i)=>{const s=i%2?.96:-.96;return wheel({x:dirt.x+s,z:dirt.z},s,true);});
+bikeSpray.update(.075,bikeContacts,velocity,right,true,true);
+const count=bikeSpray.counts().total,points=bikeSpray.points.geometry.attributes.position.array;
+assert(count>0);
+for(let i=0;i<count;i++)assert(Math.abs(points[i*3]-dirt.x)<.17,'Bike spray originates at actual visible tyre centres');
+bikeSpray.clear();bikeSpray.update(.075,air,velocity,right,true,true);assert.equal(bikeSpray.counts().total,0);
+bikeSpray.dispose();
 console.log('Surface particles passed: exact puddles, road materials, tyres, asphalt/air/idle exclusion, splash burst, lifetime and reduced graphics.');
 
 const car=createPhysics('rally',undefined,'stunt'),spray=createStuntParticles(42);

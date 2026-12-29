@@ -272,6 +272,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       pose(wheel, from.wheels[i], to.wheels[i], alpha);
       fitWheelToTerrain(wheel.position, wheel.quaternion, model.body.quaternion, spec.wheelRadius, spec.wheelWidth, to.physics?.competitionFuel !== undefined ? economyHeightAt : undefined);
     });
+    model.syncWheelVisuals?.();
   }
   function renderOnline() {
     if (!snapshots.length) return onlineTelemetry;
@@ -305,6 +306,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
             const t = transforms[i]; wheel.position.set(t.position.x + offset.x, t.position.y + offset.y, t.position.z + offset.z);
             wheel.quaternion.set(t.quaternion.x, t.quaternion.y, t.quaternion.z, t.quaternion.w);
           });
+          carModel.syncWheelVisuals?.();
           carModel.setGhostRemaining(car.ghostRemaining());frameInfo.ghostRemaining=car.ghostRemaining();
           onlineTelemetry = predicted.telemetry;
         } else {
@@ -362,10 +364,11 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       const transform = wheelTransforms[i];
       wheel.position.copy(transform.position); wheel.quaternion.copy(transform.quaternion);
     });
+    carModel.syncWheelVisuals?.();
     }
     if (challengeScene && level.courseId === 'stunt' && !onlineSession) {
       sprayRight.set(1,0,0).applyQuaternion(carModel.body.quaternion);
-      surfaceParticles.update(dt,physics.vehicle.wheelInfos,physics.chassis.velocity,sprayRight,level.phase === 'running');
+      surfaceParticles.update(dt,physics.vehicle.wheelInfos,physics.chassis.velocity,sprayRight,level.phase === 'running',visualVehicle==='bike');
     }
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
@@ -421,6 +424,10 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       }else postQuality.pause();
       refreshChallengeSectors?.();
       atmosphere.advance(dt);
+      // Emergency lights are cosmetic and use the same time for all rendering passes.
+      const lightTime=Date.now()/1000;
+      carModel.setEmergencyTime?.(lightTime,reducedGraphics);
+      for(const entry of remoteModels.values())entry.model.setEmergencyTime?.(lightTime,reducedGraphics);
       reflections.update(carModel.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt);
       const occlusion=challengeOcclusion??baseOcclusion;
       const atlas=challengeScene?(challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;

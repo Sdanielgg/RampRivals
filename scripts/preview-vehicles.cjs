@@ -5,7 +5,7 @@ const path = require('node:path');
 const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
-const sourceFiles = new Set(['vehicle-model', 'trail-models', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive', 'ghost-visual', 'respawn-rules', 'surface-atlas']);
+const sourceFiles = new Set(['vehicle-model', 'trail-models', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive', 'ghost-visual', 'respawn-rules', 'surface-atlas','cart-model','steam-model','ambulance-model','roadster-model','tram-model','wagon-model','bike-model','boat-model','formula-model','suv-model','noise-displacement']);
 const port = 4174;
 
 // Local-only studio: render the exact same procedural models used by the game.
@@ -38,7 +38,7 @@ const fill=new THREE.DirectionalLight('#cae5ff',1.8); fill.position.set(6,4,5); 
 const camera=new THREE.OrthographicCamera(-3,3,2,-2,.1,80);
 let modelRoot;
 let selected;
-function render(id){
+function render(id,view){
  if(modelRoot){
    scene.remove(modelRoot);
    const geometries=new Set(),materials=new Set();
@@ -52,10 +52,11 @@ function render(id){
  const suspension=spec.suspensionRest-9.81/(4*spec.suspensionStiffness);
  const axles=[[-spec.track,-1.12],[spec.track,-1.12],[-spec.track,1.15],[spec.track,1.15]];
  model.wheels.forEach((wheel,i)=>wheel.position.set(axles[i][0],-suspension,axles[i][1]*spec.lengthScale));
+ model.syncWheelVisuals?.();
  scene.add(modelRoot);
  const bounds=new THREE.Box3().setFromObject(modelRoot);
  const centre=bounds.getCenter(new THREE.Vector3());
- camera.position.copy(centre).add(new THREE.Vector3(5,3.4,-7));camera.lookAt(centre);camera.updateMatrixWorld(true);
+ camera.position.copy(centre).add(view==="underside"?new THREE.Vector3(3,-7,4):view==="rear"?new THREE.Vector3(3,2.4,7):new THREE.Vector3(5,3.4,-7));camera.lookAt(centre);camera.updateMatrixWorld(true);
  let x=0,y=0;
  for(const a of [bounds.min.x,bounds.max.x])for(const b of [bounds.min.y,bounds.max.y])for(const c of [bounds.min.z,bounds.max.z]){
   const p=new THREE.Vector3(a,b,c).applyMatrix4(camera.matrixWorldInverse);

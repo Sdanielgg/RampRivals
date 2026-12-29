@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { vehicles, defaultVehicleId, type VehicleSpec } from './vehicles';
 import { addTrailBody, batchModel, createTrailWheel } from './trail-models';
+import { addCartBody,createCartWheel } from './cart-model';
+import { addSteamBody,createSteamWheel } from './steam-model';
+import { addAmbulanceBody,createAmbulanceWheel } from './ambulance-model';
+import { addRoadsterBody,createRoadsterWheel } from './roadster-model';
+import { addTramBody,createTramWheel } from './tram-model';
+import { addWagonBody,createWagonWheel } from './wagon-model';
+import { addBikeBody,createBikeWheel,createBikeSuspension } from './bike-model';
+import { addBoatBody,createBoatWheel } from './boat-model';
+import { addFormulaBody,createFormulaWheel,createFormulaSuspension } from './formula-model';
+import { addSuvBody,createSuvWheel } from './suv-model';
 import { RallyLook } from './visual-theme';
 import { textureVehicle, type ProceduralTextures } from './procedural-textures';
 import { attachVehicleLighting, emissiveMaterial } from './emissive';
@@ -19,22 +29,52 @@ export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId
   const marker = emissiveMaterial('#cf4836', .32, 'marker');
   const materials = { paint, dark, metal, glass, lamp, red, marker };
   let appliedColor = spec.color;
-  addTrailBody(body, materials, spec);
+  let setEmergencyTime:((time:number,reduced:boolean)=>void)|undefined;
+  if(spec.id==='suv')addSuvBody(body,materials);
+  else if(spec.id==='formula')addFormulaBody(body,materials);
+  else if(spec.id==='boat')addBoatBody(body,materials);
+  else if(spec.id==='bike')addBikeBody(body,materials);
+  else if(spec.id==='wagon')addWagonBody(body,materials);
+  else if(spec.id==='tram')addTramBody(body,materials);
+  else if(spec.id==='roadster')addRoadsterBody(body,materials);
+  else if(spec.id==='ambulance')setEmergencyTime=addAmbulanceBody(body,materials);
+  else if(spec.id==='cart')addCartBody(body,materials);
+  else if(spec.id==='steam')addSteamBody(body,materials);
+  else addTrailBody(body, materials, spec);
   function wheel() {
-    return createTrailWheel(spec, { ...materials, dark: rubber });
+    if(spec.id==='suv')return createSuvWheel(spec,metal,rubber);
+    if(spec.id==='formula')return createFormulaWheel(spec,metal,rubber);
+    if(spec.id==='boat')return createBoatWheel(spec,metal,rubber);
+    if(spec.id==='bike')return createBikeWheel(spec,metal,rubber);
+    if(spec.id==='wagon')return createWagonWheel(spec,metal,rubber);
+    if(spec.id==='tram')return createTramWheel(spec,metal,rubber);
+    if(spec.id==='roadster')return createRoadsterWheel(spec,metal,rubber);
+    if(spec.id==='ambulance')return createAmbulanceWheel(spec,metal,rubber);
+    if(spec.id==='steam')return createSteamWheel(spec,metal,rubber);
+    return spec.id==='cart'?createCartWheel(spec,metal,rubber):createTrailWheel(spec, { ...materials, dark: rubber });
   }
   if (spec.id === 'crawler') {
     const spare = wheel(); spare.rotation.y = Math.PI / 2; spare.position.set(0, 0.78, 1.83); body.add(spare);
   }
-  batchModel(body);
+  batchModel(body,spec.id==='cart'||spec.id==='steam'||spec.id==='ambulance'||spec.id==='roadster'||spec.id==='tram'||spec.id==='wagon'||spec.id==='bike'||spec.id==='boat'||spec.id==='formula'||spec.id==='suv');
+  const formulaSuspension=spec.id==='formula'?createFormulaSuspension(body,materials):undefined;
+  const bikeSuspension=spec.id==='bike'?createBikeSuspension(body,materials):undefined;
+  if(spec.id==='roadster'||spec.id==='tram'||spec.id==='bike'||spec.id==='boat')body.traverse(object=>{if(object instanceof THREE.Mesh&&object.material===glass)object.castShadow=false;});
   body.scale.set(spec.widthScale, spec.visualHeightScale, spec.lengthScale);
   // Independent suspension transforms can share one set of wheel geometries.
   const firstWheel = wheel();
   if (textures) { textureVehicle(body, textures); textureVehicle(firstWheel, textures); }
   const setBrakeLights = attachVehicleLighting(body, spec, textures);
   firstWheel.userData.vehicleWheel = true;
-  const wheels=[firstWheel,firstWheel.clone(),firstWheel.clone(),firstWheel.clone()];
+  const wheels=spec.id==='bike'?[firstWheel,new THREE.Group(),firstWheel.clone(),new THREE.Group()]:[firstWheel,firstWheel.clone(),firstWheel.clone(),firstWheel.clone()];
+  // Two empty pose holders retain the original four snapshots; only the
+  // left-index groups render, at the exact centre of each physical axle.
+  if(spec.id==='bike')wheels[2].scale.x*=1.17;
+  const syncWheelVisuals=spec.id==='bike'?()=>{
+    for(const i of [0,2]){wheels[i].position.lerp(wheels[i+1].position,.5);}
+    bikeSuspension?.(wheels);
+  }:formulaSuspension?()=>formulaSuspension(wheels):undefined;
   const setGhostRemaining=createGhostVisual(body,wheels);
-  return { body, setBrakeLights, setGhostRemaining, setColor: (color: string) => { if (color !== appliedColor) { paint.color.set(color); appliedColor = color; } },
+  return { body, setBrakeLights, setGhostRemaining, setEmergencyTime, syncWheelVisuals, setColor: (color: string) => { if (color !== appliedColor) { paint.color.set(color); appliedColor = color; } },
     wheels };
 }

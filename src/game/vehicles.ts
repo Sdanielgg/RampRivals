@@ -1,4 +1,4 @@
-export type VehicleId = 'rally' | 'crawler';
+export type VehicleId = 'rally' | 'crawler' | 'cart' | 'steam' | 'ambulance' | 'roadster' | 'tram' | 'wagon' | 'bike' | 'boat' | 'formula' | 'suv';
 export const defaultVehicleId:VehicleId='rally';
 
 export type VehiclePhysicsSpec = {
@@ -36,10 +36,50 @@ const appearances:Record<VehicleId,VehicleAppearance>={
   crawler:{id:'crawler',name:'Rocha Crawler',category:'Off-road',color:'#79a53b',
     benefit:'Carroçaria aberta, gaiola tubular e estilo todo-o-terreno.',
     tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1.02},
+  suv:{id:'suv',name:'Atlas Sport',category:'SUV',color:'#50675d',
+    benefit:'SUV desportivo com carroçaria esculpida, tejadilho panorâmico, frisos e jantes de liga leve.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  formula:{id:'formula',name:'Apex F1',category:'Monolugar',color:'#ed7b25',
+    benefit:'Monolugar de competição com halo, asas, difusor e rodas slick expostas.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  boat:{id:'boat',name:'Atlântico GT',category:'Lancha',color:'#235d7a',
+    benefit:'Lancha de recreio com casco em V, cabine aberta, bancos e motor fora de borda.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  bike:{id:'bike',name:'Falcão R',category:'Moto desportiva',color:'#7656cc',
+    benefit:'Moto desportiva com duas rodas visuais, carenagem, motor, guiador e escape.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  wagon:{id:'wagon',name:'Carroça da Aldeia',category:'Carroça',color:'#617d4c',
+    benefit:'Carroça de madeira com banco, ferragens, rodas de raios, barril e saco de carga.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  tram:{id:'tram',name:'Elétrico da Ribeira',category:'Elétrico',color:'#dda937',
+    benefit:'Elétrico clássico português com bancos de madeira, janelas e letreiro do Porto.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  roadster:{id:'roadster',name:'Maré Roadster',category:'Descapotável',color:'#2458aa',
+    benefit:'Descapotável desportivo de dois lugares com interior em pele e jantes de raios duplos.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  ambulance:{id:'ambulance',name:'Resgate 112',category:'Ambulância',color:'#f04e19',
+    benefit:'Ambulância de emergência com carroçaria alta, faixas refletoras e luzes azuis.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  steam:{id:'steam',name:'Expresso a Vapor',category:'Locomotiva',color:'#245c48',
+    benefit:'Locomotiva clássica com caldeira, chaminé, metais polidos e rodas de raios.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  cart:{id:'cart',name:'Teddy Turbo',category:'Carrinho de compras',color:'#d54b36',
+    benefit:'Cesto metálico, rodas com jantes e um urso de peluche sentado no carrinho.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
 };
 export const vehicles:Record<VehicleId,VehicleSpec>={
   rally:{...sharedVehiclePhysics,...appearances.rally},
   crawler:{...sharedVehiclePhysics,...appearances.crawler},
+  cart:{...sharedVehiclePhysics,...appearances.cart},
+  steam:{...sharedVehiclePhysics,...appearances.steam},
+  ambulance:{...sharedVehiclePhysics,...appearances.ambulance},
+  roadster:{...sharedVehiclePhysics,...appearances.roadster},
+  tram:{...sharedVehiclePhysics,...appearances.tram},
+  wagon:{...sharedVehiclePhysics,...appearances.wagon},
+  bike:{...sharedVehiclePhysics,...appearances.bike},
+  boat:{...sharedVehiclePhysics,...appearances.boat},
+  formula:{...sharedVehiclePhysics,...appearances.formula},
+  suv:{...sharedVehiclePhysics,...appearances.suv},
 };
 export const vehicleList=Object.values(vehicles);
 export function vehicleName(id:string){

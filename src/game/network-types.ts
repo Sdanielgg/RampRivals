@@ -2,11 +2,11 @@ import type { Controls, Gearing, VehiclePhysicsState } from './physics';
 import type { TournamentSnapshot } from './tournament';
 import type { EconomySnapshot } from './economy-config';
 import type { GarageSnapshot } from './upgrades';
-import type { VehicleId } from './vehicles';
+import { vehicles,type VehicleId } from './vehicles';
 import type { HornTone } from './horn-audio';
 
 // Clients and servers must agree on the vehicle roster and circuit collisions.
-export const NETWORK_VERSION = 13;
+export const NETWORK_VERSION = 23;
 export const MAX_PLAYERS = 4;
 export const ROOM_NAME = 'serra_drive';
 export type TestLocation = 'garage' | 'trail' | 'race';
@@ -28,7 +28,7 @@ export type InputMessage = { seq: number; controls: Controls; gearing: Gearing; 
 export type RoomInfo = { code: string; sessionId: string; players: { id: string; name: string; vehicleId: VehicleId; userId?: string; color?: string }[] };
 
 export function isVehicleId(value: unknown): value is VehicleId {
-  return value === 'crawler' || value === 'rally';
+  return typeof value==='string'&&Object.prototype.hasOwnProperty.call(vehicles,value);
 }
 
 export function isTestLocation(value: unknown): value is TestLocation {

@@ -8,7 +8,7 @@ type Point = [number, number, number];
 
 // Each model is authored in chassis space: front is -Z, wheels rotate about X.
 // Bake static details into one mesh per material to keep multiplayer draw calls low.
-export function batchModel(group: THREE.Group) {
+export function batchModel(group: THREE.Group,indexed=false) {
   const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
   group.updateMatrixWorld(true);
   const inverse = group.matrixWorld.clone().invert();
@@ -19,8 +19,13 @@ export function batchModel(group: THREE.Group) {
     // All primitives must expose the same attributes when merged.
     geometry.deleteAttribute('uv');
     const items = batches.get(object.material) ?? [];
-    items.push(geometry.index ? geometry.toNonIndexed() : geometry);
-    if (geometry.index) geometry.dispose();
+    if(indexed){
+      if(!geometry.index)geometry.setIndex(Array.from({length:geometry.getAttribute('position').count},(_,i)=>i));
+      items.push(geometry);
+    }else{
+      items.push(geometry.index ? geometry.toNonIndexed() : geometry);
+      if (geometry.index) geometry.dispose();
+    }
     batches.set(object.material, items);
     object.geometry.dispose();
   });
@@ -29,7 +34,7 @@ export function batchModel(group: THREE.Group) {
     const merged = mergeGeometries(geometries);
     geometries.forEach(geometry => geometry.dispose());
     if (!merged) throw new Error('Unable to merge vehicle geometry');
-    const mesh = new THREE.Mesh(merged, material);
+    const mesh = new THREE.Mesh(merged, material);mesh.name=material.name||'Vehicle surface';mesh.geometry.computeBoundingSphere();
     mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
   });
 }

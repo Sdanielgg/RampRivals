@@ -9,6 +9,16 @@ export const sounds = {
     // coast = acelerador solto; power = a acelerar (opcional).
     crawler: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
     rally: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    formula: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    suv: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    boat: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    bike: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    wagon: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    tram: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    roadster: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    ambulance: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    steam: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
+    cart: { coast: require('./rally-coast.wav'), power: require('./rally-power.wav') },
   } satisfies EngineBank<number>,
   horn: require('./horn.wav') as number,
 };

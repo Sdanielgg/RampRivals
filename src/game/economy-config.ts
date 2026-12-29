@@ -13,7 +13,7 @@ export const economyRules = {
   walletRetryMs: 2000, walletBatchSize: 64, maxRaceHeight: 16,
 } as const;
 export const sharedFuelRule={capacity:12,litresPerSecond:.08};
-export const fuelRules:Record<VehicleId,typeof sharedFuelRule>={rally:sharedFuelRule,crawler:sharedFuelRule};
+export const fuelRules:Record<VehicleId,typeof sharedFuelRule>={rally:sharedFuelRule,crawler:sharedFuelRule,cart:sharedFuelRule,steam:sharedFuelRule,ambulance:sharedFuelRule,roadster:sharedFuelRule,tram:sharedFuelRule,wagon:sharedFuelRule,bike:sharedFuelRule,boat:sharedFuelRule,formula:sharedFuelRule,suv:sharedFuelRule};
 export type RewardKind = 'coin' | 'stunt';
 export type RewardEvent = { id: string; round_id: string; event_key: string; kind: RewardKind; amount: number };
 export type EconomySnapshot = { fuel: number; capacity: number; balance: number | null; unconfirmed: number; earned: number; pendingReward: number; rotations: number; jumpId: number; collected: string[]; walletStatus: 'loading' | 'saved' | 'pending' | 'error' };

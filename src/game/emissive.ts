@@ -28,6 +28,16 @@ export function setGlowActive(sprite: THREE.Sprite, active: boolean, textures: P
 const positions = {
   crawler: { front: [.49, .52, -1.88], rear: [.59, .68, 1.86], frontSize: .65, rearSize: .48 },
   rally: { front: [.64, .53, -1.82], rear: [.65, .56, 1.83], frontSize: .62, rearSize: .48 },
+  suv:{front:[.65,.55,-1.91],rear:[.65,.57,1.91],frontSize:.39,rearSize:.42},
+  formula:{front:[.60,.15,-1.95],rear:[.24,.23,1.85],frontSize:.36,rearSize:.36},
+  boat:{front:[.20,.63,-1.84],rear:[.68,.56,1.58],frontSize:.50,rearSize:.42},
+  bike:{front:[.24,.70,-1.55],rear:[.21,.67,1.72],frontSize:.48,rearSize:.36},
+  wagon:{front:[.67,.67,-1.85],rear:[.68,.64,1.85],frontSize:.57,rearSize:.42},
+  tram:{front:[.55,.47,-1.89],rear:[.55,.47,1.89],frontSize:.57,rearSize:.42},
+  roadster:{front:[.71,.32,-1.87],rear:[.73,.46,1.87],frontSize:.57,rearSize:.42},
+  ambulance:{front:[.64,.52,-1.86],rear:[.73,.69,1.87],frontSize:.57,rearSize:.42},
+  steam:{front:[.62,.49,-1.86],rear:[.62,.48,1.83],frontSize:.57,rearSize:.42},
+  cart:{front:[.64,.52,-1.89],rear:[.64,.53,1.86],frontSize:.57,rearSize:.42},
 } as const;
 
 /** Lamps are at the actual model's lens positions. No collision or network state. */

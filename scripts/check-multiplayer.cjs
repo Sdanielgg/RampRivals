@@ -47,7 +47,7 @@ async function run() {
     first.onMessage('pong', () => {});
     first.onMessage('competition', () => {});
     assert.match(first.roomId, /^[A-F0-9]{8}$/, 'Invite code has eight characters');
-    for (const [name, vehicleId] of [['Bruno', 'crawler'], ['Carla', 'rally'], ['Diogo', 'crawler']]) {
+    for (const [name, vehicleId] of [['Bruno', 'crawler'], ['Carla', 'suv'], ['Diogo', 'cart']]) {
       const room = await client.joinById(first.roomId, { ...options, name, vehicleId, accessToken: fixture.tokenFor(name) }); rooms.push(room);
       room.onMessage('snapshot', () => {});
       room.onMessage('competition', () => {});
@@ -59,7 +59,7 @@ async function run() {
     assert.equal(authenticated.name, 'Ana', 'The server takes the name from the protected profile query');
     assert.equal(authenticated.color, '#123abc');
     assert(!JSON.stringify(latest).includes(options.accessToken), 'Snapshots never expose tokens');
-    assert.deepEqual(new Set(latest.players.map(player => player.vehicleId)), new Set(['rally', 'crawler']));
+    assert.deepEqual(new Set(latest.players.map(player => player.vehicleId)), new Set(['rally', 'crawler', 'cart', 'suv']));
     const gridRevisions = new Map(latest.players.map(player => [player.id, player.revision]));
     for (const room of rooms) room.send('reset', 'race');
     await waitFor(() => latest.players.every(player => player.revision > gridRevisions.get(player.id) && player.body.position.x > 60 && player.body.position.x < 80), 'four players reach the race grid');

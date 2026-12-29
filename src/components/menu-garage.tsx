@@ -7,6 +7,16 @@ import { vehicleList, sharedVehiclePhysics, groundClearance, type VehicleId } fr
 export const vehiclePreviews = {
   crawler: require('../../assets/menu/crawler.png'),
   rally: require('../../assets/menu/rally.png'),
+  cart: require('../../assets/menu/cart.png'),
+  steam: require('../../assets/menu/steam.png'),
+  ambulance: require('../../assets/menu/ambulance.png'),
+  roadster: require('../../assets/menu/roadster.png'),
+  tram: require('../../assets/menu/tram.png'),
+  wagon: require('../../assets/menu/wagon.png'),
+  bike: require('../../assets/menu/bike.png'),
+  boat: require('../../assets/menu/boat.png'),
+  formula: require('../../assets/menu/formula.png'),
+  suv: require('../../assets/menu/suv.png'),
 };
 
 export default function MenuGarage({ car, balance, onChange, onClose }: {

@@ -4,7 +4,7 @@ A integração chama o Supabase real; não existe modo de autenticação simulad
 
 ## 1. Projeto e migrações
 
-Cria ou seleciona um projeto Supabase de teste. Aplica, por ordem, `20261113000100_profiles_and_results.sql`, `20261113000200_multiplayer_rounds.sql`, `20261113000300_race_economy.sql` e `20261113000400_garage_persistence.sql`. A quarta acrescenta competições/participantes, garagem, movimentos, estatísticas e fecho atómico. Todas preservam dados anteriores. Podes executar o SQL no SQL Editor como administrador. Com Supabase CLI, liga o projeto e usa `supabase db push`, conforme a [documentação de migrações](https://supabase.com/docs/guides/local-development/database-migrations). Regista a aplicação das migrações e usa novas migrações para alterações posteriores.
+Cria ou seleciona um projeto Supabase de teste. Aplica, por ordem, `20261113000100_profiles_and_results.sql`, `20261113000200_multiplayer_rounds.sql`, `20261113000300_race_economy.sql`, `20261113000400_garage_persistence.sql` e `20261229000100_vehicle_catalog.sql`. A quarta acrescenta competições/participantes, garagem, movimentos, estatísticas e fecho atómico. A quinta cria um catálogo de veículos extensível e regista Teddy Turbo, mantendo os IDs arquivados e todos os dados históricos. Aplica também todas as migrações incrementais do catálogo, de 20261229000200_steam_catalog.sql a 20261229001000_suv_catalog.sql, por ordem. Todas preservam dados anteriores. Podes executar o SQL no SQL Editor como administrador. Com Supabase CLI, liga o projeto e usa `supabase db push`, conforme a [documentação de migrações](https://supabase.com/docs/guides/local-development/database-migrations). Regista a aplicação das migrações e usa novas migrações para alterações posteriores.
 
 A migração cria:
 
@@ -122,7 +122,7 @@ npm run web:build
 
 Antes de considerar o ambiente integrado, validar com credenciais reais:
 
-1. Aplicar as quatro migrações e executar todos os SQL em `supabase/tests/`, incluindo `garage-security.sql`, num projeto de teste isolado. Os testes usam transações com rollback.
+1. Aplicar as catorze migrações e executar todos os SQL em `supabase/tests/`, incluindo `garage-security.sql`, num projeto de teste isolado. Os testes usam transações com rollback.
 2. Registar duas contas reais; confirmar email quando ativo e testar código inválido/expirado e reenvio.
 3. Login válido/inválido, recarregar a página, fechar/reabrir Expo Go, renovar a sessão, voltar de segundo plano e terminar sessão, incluindo falhas de rede.
 4. Editar nome/cor e confirmar visualmente os veículos; tentar editar outro perfil e dados protegidos via Data API e confirmar rejeição.

@@ -22,10 +22,15 @@ async function run() {
     await db.exec(fs.readFileSync('supabase/tests/tournament-security.sql', 'utf8'));
     await db.exec(fs.readFileSync('supabase/tests/economy-security.sql', 'utf8'));
     await db.exec(fs.readFileSync('supabase/tests/garage-security.sql', 'utf8'));
+    await db.exec(fs.readFileSync('supabase/tests/vehicle-catalog.sql','utf8'));
     const {upgradeKinds,upgradeRules}=require('../build-server/src/game/upgrades.js');
+    const {vehicleList}=require('../build-server/src/game/vehicles.js');
+    const active=await db.query('select id,name from public.vehicle_catalog where active order by id');
+    const expected=vehicleList.map(({id,name})=>({id,name})).sort((a,b)=>a.id.localeCompare(b.id));
+    if(JSON.stringify(active.rows)!==JSON.stringify(expected))throw new Error('Active SQL/TypeScript vehicle catalogue mismatch');
     const catalog=await db.query('select * from public.upgrade_catalog');
     for(const kind of upgradeKinds){const row=catalog.rows.find(r=>r.kind===kind);if(row?.version!==upgradeRules.version||JSON.stringify(row.prices)!==JSON.stringify(upgradeRules[kind].prices)||Number(row.effect_step)!==upgradeRules[kind].step)throw new Error('SQL/TypeScript catalog mismatch');}
-    console.log('Database checks passed on PGlite PostgreSQL: four migrations, catalog parity, protected/private reads and RLS, server-only garage purchases, price/level/balance/phase limits, idempotent debit and round settlement, atomic result/point/money/statistics rollback across participants, champion once and scope preservation. Real Supabase validation remains pending.');
+    console.log('Database checks passed on PGlite PostgreSQL: fourteen migrations and extensible vehicle catalogue, catalog parity, protected/private reads and RLS, server-only garage purchases, price/level/balance/phase limits, idempotent debit and round settlement, atomic result/point/money/statistics rollback across participants, champion once and scope preservation. Real Supabase validation remains pending.');
   } finally { await db.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

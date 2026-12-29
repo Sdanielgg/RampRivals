@@ -22,7 +22,7 @@ for (let i = 0; i < 4; i++) voices.push({
   play() { this.playing = true; this.playCalls++; }, pause() { this.playing = false; },
   replace(source) { this.source = source; this.replaceCalls++; }, setPlaybackRate(rate) { this.rate = rate; this.rateCalls++; },
 });
-const singleClips = { rally: { coast: 1 }, crawler: { coast: 2 } };
+const singleClips = { rally: { coast: 1 }, crawler: { coast: 2 }, cart:{coast:1},steam:{coast:1},ambulance:{coast:1},roadster:{coast:1},tram:{coast:1},wagon:{coast:1},bike:{coast:1},boat:{coast:1},formula:{coast:1},suv:{coast:1} };
 const engineVolume = 0.26;
 const mixer = createEngineMixer(voices.map(coast => ({ coast })), singleClips, engineVolume);
 const idle = { id: 'self', vehicleId: 'rally', speed: 0, gearing: 'high', accelerating: false, braking: false, distance: 0, own: true };
@@ -238,7 +238,7 @@ assert(!coast.playing && !power.playing && !coast.volume && !power.volume, 'Leav
 hold({ ...opening, vehicleId: 'crawler' }, 25);
 assert(coast.source === 2 && coast.volume > 0 && !power.playing, 'A one-file replacement never inherits the previous exhaust');
 layeredMixer.dispose();
-const sharedModules = { ...layeredClips, crawler: { coast: 1, power: 5 } }; const loads = [];
+const sharedModules = { ...layeredClips, crawler: { coast: 1, power: 5 },cart:{coast:1,power:5},steam:{coast:1,power:5},ambulance:{coast:1,power:5},roadster:{coast:1,power:5},tram:{coast:1,power:5},wagon:{coast:1,power:5},bike:{coast:1,power:5},boat:{coast:1,power:5},formula:{coast:1,power:5},suv:{coast:1,power:5} }; const loads = [];
 loadEngineBank(sharedModules, async id => { loads.push(id); return { uri: String(id) }; })
   .then(bank => {
     assert.deepEqual(loads.sort(), [1, 5]);

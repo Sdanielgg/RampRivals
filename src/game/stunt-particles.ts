@@ -108,7 +108,7 @@ export function createStuntParticles(seed=2812){
     const color=palette[Math.floor(random()*palette.length)];p.r=color.r;p.g=color.g;p.b=color.b;
   }
 
-  function update(dt:number,wheels:readonly TireSprayContact[],velocity:Vector,right:Vector,emit=true){
+  function update(dt:number,wheels:readonly TireSprayContact[],velocity:Vector,right:Vector,emit=true,centreAxles=false){
     const elapsed=Math.max(0,Math.min(.075,dt));
     for(const p of pool){
       if(!p.active)continue;
@@ -128,15 +128,20 @@ export function createStuntParticles(seed=2812){
       if(!emit||speed<1.25||!wheel?.isInContact||!hit?.hasHit||hit.hitNormalWorld.y<.24){
         carry[i]=0;lastSurface[i]='meadow';continue;
       }
-      const point=hit.hitPointWorld,surface=stuntSurfaceAt(point.x,point.z),side=Math.sign(wheel.chassisConnectionPointLocal.x);
+      const side=Math.sign(wheel.chassisConnectionPointLocal.x),hitPoint=hit.hitPointWorld;
+      // A bike's visual contact is at the midpoint of the shared axle, so
+      // particles follow the two visible tyres without changing physics.
+      const shift=centreAxles?wheel.chassisConnectionPointLocal.x:0;
+      const x=hitPoint.x-right.x*shift,z=hitPoint.z-right.z*shift;
+      const point=centreAxles?{x,y:stuntHeightAt(x,z),z}:hitPoint,surface=stuntSurfaceAt(point.x,point.z);
       if(surface!=='water'&&surface!=='dirt'){carry[i]=0;lastSurface[i]=surface;continue;}
       if(surface!==lastSurface[i]){
         carry[i]=0;
-        if(surface==='water'&&speed>2)for(let j=0;j<(reduced?3:6);j++)spawn(2,point,fx,fz,rx,rz,speed,side);
+        if(surface==='water'&&speed>2)for(let j=0;j<(centreAxles?(reduced?2:3):(reduced?3:6));j++)spawn(2,point,fx,fz,rx,rz,speed,side);
       }
       lastSurface[i]=surface;
       const rate=surface==='water'?Math.min(90,17+speed*2.3):Math.min(52,8+speed*1.35)*(i<2?.77:1);
-      carry[i]+=rate*elapsed*(reduced?.46:1);
+      carry[i]+=rate*elapsed*(reduced?.46:1)*(centreAxles?.5:1);
       const n=Math.min(8,Math.floor(carry[i]));carry[i]-=n;
       for(let j=0;j<n;j++){
         const kind:ParticleKind=surface==='water'?2:random()<.24?1:0;

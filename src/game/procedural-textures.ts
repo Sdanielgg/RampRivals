@@ -378,14 +378,14 @@ export function textureMesh(mesh: THREE.Mesh, textures: ProceduralTextures, kind
 
 /** Vehicle materials are identified explicitly; glass and lights remain smooth. */
 export function textureVehicle(root: THREE.Object3D, textures: ProceduralTextures) {
-  const types: Record<string, TextureKind> = { paint: 'paint', trim: 'rubber', rubber: 'rubber', metal: 'metal', carbon: 'rubber' };
+  const types: Record<string, TextureKind> = { paint: 'paint', trim: 'rubber', rubber: 'rubber', metal: 'metal', carbon: 'rubber', plush:'foliage','plush-light':'foliage','plush-stitch':'rubber','wagon-wood':'paint' };
   const processed = new Set<THREE.BufferGeometry>();
   root.traverse(object => {
     if (!(object instanceof THREE.Mesh) || Array.isArray(object.material)) return;
     const kind = types[object.material.name];
     if (!kind || !(object.material instanceof THREE.MeshStandardMaterial)) return;
     if (!processed.has(object.geometry)) {
-      projectUV(object.geometry, kind === 'paint' ? .95 : kind === 'metal' ? .3 : .5);
+      projectUV(object.geometry, object.material.name.startsWith('plush') ? .18 : kind === 'paint' ? .95 : kind === 'metal' ? .3 : .5);
       processed.add(object.geometry);
     }
     applySurfaceMaps(object.material, textures, kind);

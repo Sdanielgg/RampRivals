@@ -26,7 +26,7 @@ async function run() {
   const attach = (room, observe = false) => { room.onMessage('competition', () => {}); room.onMessage('snapshot', s => { if (observe) latest = s; }); room.onMessage('pong', () => {}); room.onError(() => { errors++; }); };
   attach(host, true); await waitFor(() => latest, 'initial lobby');
   host.send('tournament', { type: 'start', round: 0 }); await pause(100); assert.equal(latest.tournament.phase, 'lobby'); assert(errors > 0);
-  for (const [name, vehicleId] of [['Bruno','crawler'],['Carla','suv'],['Diogo','cart']]) { const room = await client.joinById(host.roomId, { ...opts(name), vehicleId }); rooms.push(room); attach(room); }
+  for (const [name, vehicleId] of [['Bruno','crawler'],['Carla','police'],['Diogo','cart']]) { const room = await client.joinById(host.roomId, { ...opts(name), vehicleId }); rooms.push(room); attach(room); }
   await waitFor(() => latest.players.length === 4, 'four-player lobby');
   assert.equal(new Set(latest.tournament.members.map(m => m.vehicleId)).size, 4);
   await assert.rejects(client.joinById(host.roomId, opts('Quinto')), /full|locked|maxClients/i);

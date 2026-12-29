@@ -28,6 +28,9 @@ export function setGlowActive(sprite: THREE.Sprite, active: boolean, textures: P
 const positions = {
   crawler: { front: [.49, .52, -1.88], rear: [.59, .68, 1.86], frontSize: .65, rearSize: .48 },
   rally: { front: [.64, .53, -1.82], rear: [.65, .56, 1.83], frontSize: .62, rearSize: .48 },
+  police:{front:[.66,.46,-1.92],rear:[.64,.49,1.88],frontSize:.48,rearSize:.42},
+  truck:{front:[.68,.323,-1.89],rear:[.72,.174,1.88],frontSize:.48,rearSize:.42},
+  spy:{front:[.68,.43,-1.93],rear:[.63,.49,1.86],frontSize:.48,rearSize:.42},
   suv:{front:[.65,.55,-1.91],rear:[.65,.57,1.91],frontSize:.39,rearSize:.42},
   formula:{front:[.60,.15,-1.95],rear:[.24,.23,1.85],frontSize:.36,rearSize:.36},
   boat:{front:[.20,.63,-1.84],rear:[.68,.56,1.58],frontSize:.50,rearSize:.42},

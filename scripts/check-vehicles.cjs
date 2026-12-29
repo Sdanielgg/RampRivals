@@ -4,10 +4,10 @@ const {vehicles,vehicleList,sharedVehiclePhysics,vehicleName}=require('../build-
 const {fuelRules}=require('../build-server/src/game/economy-config.js');
 const {isVehicleId,NETWORK_VERSION}=require('../build-server/src/game/network-types.js');
 const {createGarage}=require('../build-server/server/garage.js');
-assert.deepEqual(vehicleList.map(v=>v.id),['rally','crawler','cart','steam','ambulance','roadster','tram','wagon','bike','boat','formula','suv']);assert.equal(NETWORK_VERSION,23);
+assert.deepEqual(vehicleList.map(v=>v.id),['rally','crawler','cart','steam','ambulance','roadster','tram','wagon','bike','boat','formula','suv','spy','truck','police']);assert.equal(NETWORK_VERSION,26);
 assert(!isVehicleId('jeep')&&!isVehicleId('gt3'));assert(vehicleName('gt3').includes('arquivado'));
 for(const spec of vehicleList)for(const key of Object.keys(sharedVehiclePhysics))assert.deepEqual(spec[key],sharedVehiclePhysics[key]);
-assert.deepEqual(fuelRules.rally,fuelRules.crawler);assert.deepEqual(fuelRules.rally,fuelRules.cart);assert.deepEqual(fuelRules.rally,fuelRules.steam);assert.deepEqual(fuelRules.rally,fuelRules.ambulance);assert.deepEqual(fuelRules.rally,fuelRules.roadster);assert.deepEqual(fuelRules.rally,fuelRules.tram);assert.deepEqual(fuelRules.rally,fuelRules.wagon);assert.deepEqual(fuelRules.rally,fuelRules.bike);assert.deepEqual(fuelRules.rally,fuelRules.boat);assert.deepEqual(fuelRules.rally,fuelRules.formula);assert.deepEqual(fuelRules.rally,fuelRules.suv);
+assert.deepEqual(fuelRules.rally,fuelRules.crawler);assert.deepEqual(fuelRules.rally,fuelRules.cart);assert.deepEqual(fuelRules.rally,fuelRules.steam);assert.deepEqual(fuelRules.rally,fuelRules.ambulance);assert.deepEqual(fuelRules.rally,fuelRules.roadster);assert.deepEqual(fuelRules.rally,fuelRules.tram);assert.deepEqual(fuelRules.rally,fuelRules.wagon);assert.deepEqual(fuelRules.rally,fuelRules.bike);assert.deepEqual(fuelRules.rally,fuelRules.boat);assert.deepEqual(fuelRules.rally,fuelRules.formula);assert.deepEqual(fuelRules.rally,fuelRules.suv);assert.deepEqual(fuelRules.rally,fuelRules.spy);assert.deepEqual(fuelRules.rally,fuelRules.truck);assert.deepEqual(fuelRules.rally,fuelRules.police);
 assert.notEqual(vehicles.rally.visualHeightScale,vehicles.crawler.visualHeightScale);
 const dt=1/60;
 function same(a,b){
@@ -16,7 +16,7 @@ function same(a,b){
  assert.deepEqual(a.getTelemetry(),b.getTelemetry());
  assert.deepEqual(a.getFuel(),b.getFuel());
 }
-for(const skin of ['crawler','cart','steam','ambulance','roadster','tram','wagon','bike','boat','formula','suv'])for(const mode of [false,true,'stunt']){
+for(const skin of ['crawler','cart','steam','ambulance','roadster','tram','wagon','bike','boat','formula','suv','spy','truck','police'])for(const mode of [false,true,'stunt']){
  const a=createPhysics('rally',undefined,mode),b=createPhysics(skin,undefined,mode);
  assert.equal(a.chassis.mass,b.chassis.mass);assert.deepEqual(a.chassis.inertia,b.chassis.inertia);
  for(let i=0;i<a.chassis.shapes.length;i++){
@@ -47,5 +47,5 @@ a.dispose();b.dispose();
  assert.deepEqual(garage.snapshot().offers,[]);assert.equal(garage.snapshot().balance,500);
  assert.deepEqual(garage.snapshot().levels,{engine:3,tank:2,air:1},'Historical levels not deleted');
  await assert.rejects(garage.buy('forged','engine'),/suspensas/);assert.equal(purchases,0);assert.equal(balance,500);
- console.log('PASS all twelve skins, identical every-tick physics in all maps, mass/inertia/colliders, air/steering/acceleration/braking, fuel and historic upgrades, no performance purchases.');
+ console.log('PASS all fifteen skins, identical every-tick physics in all maps, mass/inertia/colliders, air/steering/acceleration/braking, fuel and historic upgrades, no performance purchases.');
 })().catch(err=>{console.error(err);process.exitCode=1;});

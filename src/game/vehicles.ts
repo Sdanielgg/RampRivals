@@ -1,4 +1,4 @@
-export type VehicleId = 'rally' | 'crawler' | 'cart' | 'steam' | 'ambulance' | 'roadster' | 'tram' | 'wagon' | 'bike' | 'boat' | 'formula' | 'suv';
+export type VehicleId = 'rally' | 'crawler' | 'cart' | 'steam' | 'ambulance' | 'roadster' | 'tram' | 'wagon' | 'bike' | 'boat' | 'formula' | 'suv' | 'spy' | 'truck' | 'police';
 export const defaultVehicleId:VehicleId='rally';
 
 export type VehiclePhysicsSpec = {
@@ -36,6 +36,15 @@ const appearances:Record<VehicleId,VehicleAppearance>={
   crawler:{id:'crawler',name:'Rocha Crawler',category:'Off-road',color:'#79a53b',
     benefit:'Carroçaria aberta, gaiola tubular e estilo todo-o-terreno.',
     tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1.02},
+  police:{id:'police',name:'Patrulha Azul',category:'Polícia',color:'#164e88',
+    benefit:'Carro-patrulha branco e azul, com letreiros, faróis LED e barra de emergência.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  truck:{id:'truck',name:'Titan Cab',category:'Camião pesado',color:'#bc482d',
+    benefit:'Camião europeu de cabine avançada com grelha alta, depósitos, espelhos e quinta roda.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
+  spy:{id:'spy',name:'Phantom GT',category:'Coupé de espionagem',color:'#25292e',
+    benefit:'Coupé preto metalizado de agente secreto, com capot longo, tejadilho fastback e vidros escurecidos.',
+    tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
   suv:{id:'suv',name:'Atlas Sport',category:'SUV',color:'#50675d',
     benefit:'SUV desportivo com carroçaria esculpida, tejadilho panorâmico, frisos e jantes de liga leve.',
     tradeoff:'Mesma física, velocidade e aceleração de todos os carros.',visualHeightScale:1},
@@ -80,6 +89,9 @@ export const vehicles:Record<VehicleId,VehicleSpec>={
   boat:{...sharedVehiclePhysics,...appearances.boat},
   formula:{...sharedVehiclePhysics,...appearances.formula},
   suv:{...sharedVehiclePhysics,...appearances.suv},
+  spy:{...sharedVehiclePhysics,...appearances.spy},
+  truck:{...sharedVehiclePhysics,...appearances.truck},
+  police:{...sharedVehiclePhysics,...appearances.police},
 };
 export const vehicleList=Object.values(vehicles);
 export function vehicleName(id:string){

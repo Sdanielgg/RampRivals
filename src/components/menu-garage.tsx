@@ -17,6 +17,9 @@ export const vehiclePreviews = {
   boat: require('../../assets/menu/boat.png'),
   formula: require('../../assets/menu/formula.png'),
   suv: require('../../assets/menu/suv.png'),
+  spy: require('../../assets/menu/spy.png'),
+  truck: require('../../assets/menu/truck.png'),
+  police: require('../../assets/menu/police.png'),
 };
 
 export default function MenuGarage({ car, balance, onChange, onClose }: {

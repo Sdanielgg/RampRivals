@@ -258,3 +258,84 @@ do $$ begin
 end $$;
 reset role;
 rollback;
+
+
+begin;
+insert into auth.users(id,email,raw_user_meta_data) values
+ ('10000000-0000-4000-8000-000000000001','spy-a@test.invalid','{"display_name":"Alice"}'),
+ ('20000000-0000-4000-8000-000000000002','spy-b@test.invalid','{"display_name":"Bob"}');
+set local role service_role;
+select public.sync_race_competition('{
+ "match_id":"40000000-0000-4000-8000-000000000001","round_id":"50000000-0000-4000-8000-000000000001","round_number":1,"room_code":"ABCDEF12","host_user_id":"10000000-0000-4000-8000-000000000001","target_points":15,"phase":"countdown",
+ "members":[{"user_id":"10000000-0000-4000-8000-000000000001","vehicle_id":"spy"},{"user_id":"20000000-0000-4000-8000-000000000002","vehicle_id":"rally"}]}');
+select public.settle_competition_round('{
+ "id":"50000000-0000-4000-8000-000000000001","match_id":"40000000-0000-4000-8000-000000000001","round_number":1,"target_points":15,"room_code":"ABCDEF12","course_id":"serra-circuit-race-v3","winner_user_id":"10000000-0000-4000-8000-000000000001",
+ "entries":[{"user_id":"10000000-0000-4000-8000-000000000001","name":"Alice","vehicle_id":"spy","elapsed_ms":50000,"recoveries":1,"rewards":[{"id":"70000000-0000-4000-8000-000000000001","round_id":"50000000-0000-4000-8000-000000000001","event_key":"jump:1","kind":"stunt","amount":25}]},
+ {"user_id":"20000000-0000-4000-8000-000000000002","name":"Bob","vehicle_id":"rally","elapsed_ms":null,"recoveries":0,"rewards":[]}]}');
+do $$ begin
+ assert (select active from public.vehicle_catalog where id='spy');
+ assert (select not active from public.vehicle_catalog where id='gt3');
+ assert (select vehicle_id='spy' from public.competition_results where user_id='10000000-0000-4000-8000-000000000001');
+ assert (select vehicle_id='spy' and amount=25 from public.money_movements where user_id='10000000-0000-4000-8000-000000000001');
+ assert (public.garage_state('40000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','spy')->>'balance')::integer=25;
+ begin
+  update public.competition_participants set vehicle_id='unknown-car' where user_id='10000000-0000-4000-8000-000000000001';
+  raise exception using errcode='XX001',message='Unknown car accepted';
+ exception when foreign_key_violation then null; end;
+end $$;
+reset role;
+rollback;
+
+
+begin;
+insert into auth.users(id,email,raw_user_meta_data) values
+ ('10000000-0000-4000-8000-000000000001','truck-a@test.invalid','{"display_name":"Alice"}'),
+ ('20000000-0000-4000-8000-000000000002','truck-b@test.invalid','{"display_name":"Bob"}');
+set local role service_role;
+select public.sync_race_competition('{
+ "match_id":"40000000-0000-4000-8000-000000000001","round_id":"50000000-0000-4000-8000-000000000001","round_number":1,"room_code":"ABCDEF12","host_user_id":"10000000-0000-4000-8000-000000000001","target_points":15,"phase":"countdown",
+ "members":[{"user_id":"10000000-0000-4000-8000-000000000001","vehicle_id":"truck"},{"user_id":"20000000-0000-4000-8000-000000000002","vehicle_id":"rally"}]}');
+select public.settle_competition_round('{
+ "id":"50000000-0000-4000-8000-000000000001","match_id":"40000000-0000-4000-8000-000000000001","round_number":1,"target_points":15,"room_code":"ABCDEF12","course_id":"serra-circuit-race-v3","winner_user_id":"10000000-0000-4000-8000-000000000001",
+ "entries":[{"user_id":"10000000-0000-4000-8000-000000000001","name":"Alice","vehicle_id":"truck","elapsed_ms":50000,"recoveries":1,"rewards":[{"id":"70000000-0000-4000-8000-000000000001","round_id":"50000000-0000-4000-8000-000000000001","event_key":"jump:1","kind":"stunt","amount":25}]},
+ {"user_id":"20000000-0000-4000-8000-000000000002","name":"Bob","vehicle_id":"rally","elapsed_ms":null,"recoveries":0,"rewards":[]}]}');
+do $$ begin
+ assert (select active from public.vehicle_catalog where id='truck');
+ assert (select not active from public.vehicle_catalog where id='gt3');
+ assert (select vehicle_id='truck' from public.competition_results where user_id='10000000-0000-4000-8000-000000000001');
+ assert (select vehicle_id='truck' and amount=25 from public.money_movements where user_id='10000000-0000-4000-8000-000000000001');
+ assert (public.garage_state('40000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','truck')->>'balance')::integer=25;
+ begin
+  update public.competition_participants set vehicle_id='unknown-car' where user_id='10000000-0000-4000-8000-000000000001';
+  raise exception using errcode='XX001',message='Unknown car accepted';
+ exception when foreign_key_violation then null; end;
+end $$;
+reset role;
+rollback;
+
+
+begin;
+insert into auth.users(id,email,raw_user_meta_data) values
+ ('10000000-0000-4000-8000-000000000001','police-a@test.invalid','{"display_name":"Alice"}'),
+ ('20000000-0000-4000-8000-000000000002','police-b@test.invalid','{"display_name":"Bob"}');
+set local role service_role;
+select public.sync_race_competition('{
+ "match_id":"40000000-0000-4000-8000-000000000001","round_id":"50000000-0000-4000-8000-000000000001","round_number":1,"room_code":"ABCDEF12","host_user_id":"10000000-0000-4000-8000-000000000001","target_points":15,"phase":"countdown",
+ "members":[{"user_id":"10000000-0000-4000-8000-000000000001","vehicle_id":"police"},{"user_id":"20000000-0000-4000-8000-000000000002","vehicle_id":"rally"}]}');
+select public.settle_competition_round('{
+ "id":"50000000-0000-4000-8000-000000000001","match_id":"40000000-0000-4000-8000-000000000001","round_number":1,"target_points":15,"room_code":"ABCDEF12","course_id":"serra-circuit-race-v3","winner_user_id":"10000000-0000-4000-8000-000000000001",
+ "entries":[{"user_id":"10000000-0000-4000-8000-000000000001","name":"Alice","vehicle_id":"police","elapsed_ms":50000,"recoveries":1,"rewards":[{"id":"70000000-0000-4000-8000-000000000001","round_id":"50000000-0000-4000-8000-000000000001","event_key":"jump:1","kind":"stunt","amount":25}]},
+ {"user_id":"20000000-0000-4000-8000-000000000002","name":"Bob","vehicle_id":"rally","elapsed_ms":null,"recoveries":0,"rewards":[]}]}');
+do $$ begin
+ assert (select active from public.vehicle_catalog where id='police');
+ assert (select not active from public.vehicle_catalog where id='gt3');
+ assert (select vehicle_id='police' from public.competition_results where user_id='10000000-0000-4000-8000-000000000001');
+ assert (select vehicle_id='police' and amount=25 from public.money_movements where user_id='10000000-0000-4000-8000-000000000001');
+ assert (public.garage_state('40000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','police')->>'balance')::integer=25;
+ begin
+  update public.competition_participants set vehicle_id='unknown-car' where user_id='10000000-0000-4000-8000-000000000001';
+  raise exception using errcode='XX001',message='Unknown car accepted';
+ exception when foreign_key_violation then null; end;
+end $$;
+reset role;
+rollback;

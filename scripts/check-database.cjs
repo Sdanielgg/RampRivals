@@ -30,7 +30,7 @@ async function run() {
     if(JSON.stringify(active.rows)!==JSON.stringify(expected))throw new Error('Active SQL/TypeScript vehicle catalogue mismatch');
     const catalog=await db.query('select * from public.upgrade_catalog');
     for(const kind of upgradeKinds){const row=catalog.rows.find(r=>r.kind===kind);if(row?.version!==upgradeRules.version||JSON.stringify(row.prices)!==JSON.stringify(upgradeRules[kind].prices)||Number(row.effect_step)!==upgradeRules[kind].step)throw new Error('SQL/TypeScript catalog mismatch');}
-    console.log('Database checks passed on PGlite PostgreSQL: fourteen migrations and extensible vehicle catalogue, catalog parity, protected/private reads and RLS, server-only garage purchases, price/level/balance/phase limits, idempotent debit and round settlement, atomic result/point/money/statistics rollback across participants, champion once and scope preservation. Real Supabase validation remains pending.');
+    console.log('Database checks passed on PGlite PostgreSQL: seventeen migrations and extensible vehicle catalogue, catalog parity, protected/private reads and RLS, server-only garage purchases, price/level/balance/phase limits, idempotent debit and round settlement, atomic result/point/money/statistics rollback across participants, champion once and scope preservation. Real Supabase validation remains pending.');
   } finally { await db.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

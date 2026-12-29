@@ -11,6 +11,9 @@ import { addBikeBody,createBikeWheel,createBikeSuspension } from './bike-model';
 import { addBoatBody,createBoatWheel } from './boat-model';
 import { addFormulaBody,createFormulaWheel,createFormulaSuspension } from './formula-model';
 import { addSuvBody,createSuvWheel } from './suv-model';
+import { addSpyBody,createSpyWheel } from './spy-model';
+import { addTruckBody,createTruckWheel } from './truck-model';
+import { addPoliceBody,createPoliceWheel } from './police-model';
 import { RallyLook } from './visual-theme';
 import { textureVehicle, type ProceduralTextures } from './procedural-textures';
 import { attachVehicleLighting, emissiveMaterial } from './emissive';
@@ -30,7 +33,10 @@ export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId
   const materials = { paint, dark, metal, glass, lamp, red, marker };
   let appliedColor = spec.color;
   let setEmergencyTime:((time:number,reduced:boolean)=>void)|undefined;
-  if(spec.id==='suv')addSuvBody(body,materials);
+  if(spec.id==='police')setEmergencyTime=addPoliceBody(body,materials);
+  else if(spec.id==='truck')addTruckBody(body,materials);
+  else if(spec.id==='spy')addSpyBody(body,materials);
+  else if(spec.id==='suv')addSuvBody(body,materials);
   else if(spec.id==='formula')addFormulaBody(body,materials);
   else if(spec.id==='boat')addBoatBody(body,materials);
   else if(spec.id==='bike')addBikeBody(body,materials);
@@ -42,6 +48,9 @@ export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId
   else if(spec.id==='steam')addSteamBody(body,materials);
   else addTrailBody(body, materials, spec);
   function wheel() {
+    if(spec.id==='police')return createPoliceWheel(spec,metal,rubber);
+    if(spec.id==='truck')return createTruckWheel(spec,metal,rubber);
+    if(spec.id==='spy')return createSpyWheel(spec,metal,rubber);
     if(spec.id==='suv')return createSuvWheel(spec,metal,rubber);
     if(spec.id==='formula')return createFormulaWheel(spec,metal,rubber);
     if(spec.id==='boat')return createBoatWheel(spec,metal,rubber);
@@ -56,7 +65,7 @@ export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId
   if (spec.id === 'crawler') {
     const spare = wheel(); spare.rotation.y = Math.PI / 2; spare.position.set(0, 0.78, 1.83); body.add(spare);
   }
-  batchModel(body,spec.id==='cart'||spec.id==='steam'||spec.id==='ambulance'||spec.id==='roadster'||spec.id==='tram'||spec.id==='wagon'||spec.id==='bike'||spec.id==='boat'||spec.id==='formula'||spec.id==='suv');
+  batchModel(body,spec.id==='cart'||spec.id==='steam'||spec.id==='ambulance'||spec.id==='roadster'||spec.id==='tram'||spec.id==='wagon'||spec.id==='bike'||spec.id==='boat'||spec.id==='formula'||spec.id==='suv'||spec.id==='spy'||spec.id==='truck'||spec.id==='police');
   const formulaSuspension=spec.id==='formula'?createFormulaSuspension(body,materials):undefined;
   const bikeSuspension=spec.id==='bike'?createBikeSuspension(body,materials):undefined;
   if(spec.id==='roadster'||spec.id==='tram'||spec.id==='bike'||spec.id==='boat')body.traverse(object=>{if(object instanceof THREE.Mesh&&object.material===glass)object.castShadow=false;});

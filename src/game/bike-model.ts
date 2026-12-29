@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry,vehicleSegments } from './vehicle-detail';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 
@@ -12,24 +13,25 @@ function builder(root:THREE.Group){
   function box(size:Point,p:Point,mat:THREE.Material,r=.025){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geometry=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
+    const geometry=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
     geometry.translate(0,0,-d/2+b);return mesh(geometry,mat,p);
   }
   function rod(a:Point,b:Point,r:number,mat:THREE.Material,n=24){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function tube(points:Point[],r:number,mat:THREE.Material,segments=32,closed=false){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),segments,r,12,closed),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),segments,r,12,closed),mat);
   }
   function ellipsoid(p:Point,scale:Point,mat:THREE.Material,n=32){
-    const object=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
+    const object=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
   }
   function ring(radius:number,r:number,p:Point,mat:THREE.Material,n=48){
-    return mesh(new THREE.TorusGeometry(radius,r,12,n),mat,p);
+    return mesh(new VehicleTorusGeometry(radius,r,12,n),mat,p);
   }
   function patch(rows:number,cols:number,point:(u:number,v:number)=>Point,mat:THREE.Material,reverse=false){
+    rows=vehicleSegments(rows,4);cols=vehicleSegments(cols,3);
     const vertices:number[]=[],indices:number[]=[];
     for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
       vertices.push(...point(i/rows,j/cols));
@@ -177,12 +179,12 @@ export function createBikeWheel(spec:VehicleSpec,metal:THREE.MeshStandardMateria
   const alloy=new THREE.MeshStandardMaterial({name:'metal',color:'#53616d',metalness:.88,roughness:.32,normalScale:new THREE.Vector2(.33,.33)});
   const red=new THREE.MeshStandardMaterial({name:'paint',color:'#d44135',metalness:.34,roughness:.44});
   const profile=[[.68,-.46],[.78,-.50],[.87,-.47],[.94,-.35],[.99,-.19],[1,0],[.99,.19],[.94,.35],[.87,.47],[.78,.50],[.68,.46],[.68,-.46]].map(([rad,x])=>new THREE.Vector2(rad*r,x*w));
-  mesh(new THREE.LatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
   for(const s of [-1,1]){
     const x=s*w*.42;
     ring(r*.69,.019,[x,0,0],alloy,64).rotation.y=Math.PI/2;
     ring(r*.67,.009,[s*w*.49,0,0],metal,64).rotation.y=Math.PI/2;
-    const disc=mesh(new THREE.CylinderGeometry(r*.56,r*.56,.030,64),metal,[s*w*.26,0,0]);disc.rotation.z=Math.PI/2;
+    const disc=mesh(new VehicleCylinderGeometry(r*.56,r*.56,.030,64),metal,[s*w*.26,0,0]);disc.rotation.z=Math.PI/2;
     rod([-w*.42,0,0],[w*.42,0,0],r*.23,alloy,48);
     for(let i=0;i<6;i++){
       const a=i/6*Math.PI*2;
@@ -216,7 +218,7 @@ export function createBikeWheel(spec:VehicleSpec,metal:THREE.MeshStandardMateria
 export function createBikeSuspension(body:THREE.Group,m:Materials){
   const rods:[THREE.Mesh,THREE.Mesh][]=[];
   for(let axle=0;axle<2;axle++){
-    const pair:[THREE.Mesh,THREE.Mesh]=[new THREE.Mesh(new THREE.CylinderGeometry(.040,.040,1,28),axle===0?m.metal:m.dark),new THREE.Mesh(new THREE.CylinderGeometry(.040,.040,1,28),axle===0?m.metal:m.dark)];
+    const pair:[THREE.Mesh,THREE.Mesh]=[new THREE.Mesh(new VehicleCylinderGeometry(.040,.040,1,28),axle===0?m.metal:m.dark),new THREE.Mesh(new VehicleCylinderGeometry(.040,.040,1,28),axle===0?m.metal:m.dark)];
     for(const o of pair){o.castShadow=true;o.receiveShadow=true;body.add(o);}
     rods.push(pair);
   }

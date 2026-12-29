@@ -13,10 +13,11 @@ import { emissiveMaterial,glowSprite,setGlowActive } from './emissive';
 import { blockLabel } from './block-label';
 import { batchModel } from './trail-models';
 import { sectorizeScenery } from './spatial-culling';
+import { createMobileCityBatches } from './mobile-city-batches';
 import { collectOcclusionCandidates,createOcclusionCulling } from './occlusion-culling';
 
 type P=[number,number,number];
-export function createCityScene(textures:ProceduralTextures,instanced:boolean){
+export function createCityScene(textures:ProceduralTextures,instanced:boolean,mobile=false){
   const group=new THREE.Group();group.name=cityCourse.name;group.visible=false;
   const lighting=createCityLighting();
   const surfaceMaps=createCitySurfaceMaps(!!textures.getSurfaceAtlas());
@@ -225,21 +226,36 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean){
   function box(parent:THREE.Group,w:number,h:number,d:number,x:number,y:number,z:number,mat:THREE.Material){
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);mesh.position.set(x,y,z);parent.add(mesh);return mesh;
   }
+  const signCells=new Map<string,THREE.Group>();
+  const labelMaterials=new Map<string,THREE.MeshStandardMaterial>();
+  function placeLabel(label:THREE.Mesh,color:string){
+    const original=label.material as THREE.MeshStandardMaterial;
+    original.color.set(color);original.emissive.set(color);original.emissiveIntensity=2.4;
+    if(mobile){
+      const existing=labelMaterials.get(color);
+      if(existing){label.material=existing;original.dispose();}else labelMaterials.set(color,original);
+    }
+  }
   for(const s of citySigns){
-    const sign=new THREE.Group();sign.position.set(s.x,s.y,s.z);sign.rotation.y=s.yaw;group.add(sign);
+    const sign=new THREE.Group();sign.position.set(s.x,s.y,s.z);sign.rotation.y=s.yaw;
+    if(mobile){const id=Math.floor(s.x/210)+':'+Math.floor(s.z/210);let cell=signCells.get(id);if(!cell){cell=new THREE.Group();cell.name='Mobile neon / '+id;signCells.set(id,cell);group.add(cell);}cell.add(sign);}
+    else group.add(sign);
     const width=s.blade?Math.max(3.0,s.text.length*.62):Math.max(5.2,s.text.length*.99);
     box(sign,width,1.65,.32,0,0,0,signBack);
     const glow=neon(s.color);
     for(const y of [-.79,.79])box(sign,width,.055,.08,0,y,.19,glow);
     for(const x of [-width/2+.03,width/2-.03])box(sign,.055,1.55,.08,x,0,.19,glow);
     const label=blockLabel(s.text,s.blade?.096:.158);label.position.z=.19;
-    const material=label.material as THREE.MeshStandardMaterial;material.color.set(s.color);material.emissive.set(s.color);material.emissiveIntensity=2.4;sign.add(label);
+    placeLabel(label,s.color);sign.add(label);
     if(s.blade){
       for(const y of [-.79,.79])box(sign,width,.055,.08,0,y,-.19,glow);
       const backLabel=blockLabel(s.text,.096);backLabel.position.z=-.19;backLabel.rotation.y=Math.PI;
-      const backMaterial=backLabel.material as THREE.MeshStandardMaterial;backMaterial.color.set(s.color);backMaterial.emissive.set(s.color);backMaterial.emissiveIntensity=2.4;sign.add(backLabel);
+      placeLabel(backLabel,s.color);sign.add(backLabel);
     }
-    batchModel(sign,true);sign.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});
+    if(!mobile){batchModel(sign,true);sign.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});}
+  }
+  for(const [id,cell] of signCells){
+    batchModel(cell,true);cell.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.userData.cityScenery=true;o.userData.spatialSector=id;}});
   }
   // Finish gantry spans the start street. It is safely clear of the common chassis.
   const finish=cityPointAt(18),gantry=new THREE.Group();gantry.position.set(finish.x,0,finish.z);gantry.rotation.y=Math.atan2(-finish.dx,-finish.dz);group.add(gantry);
@@ -265,8 +281,10 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean){
     const gate=cityGates[index];halos.forEach((halo,i)=>{const s=i===0?-1:1;setGlowActive(halo,!finished,textures);halo.position.set(gate.x+gate.nx*9.2*s,cityHeightAt(gate.x,gate.z)+3.5,gate.z+gate.nz*9.2*s);});
   }
   // Independent per-camera sector bounds; only decorative batches can be occluded.
-  const updateLandscape=addCityStreets(group,textures,instanced);
-  const sectors=sectorizeScenery(group,mesh=>mesh.userData.treeLOD!==undefined?128:mesh.userData.cityFurniture?175:mesh.userData.citySector?115:undefined);
+  const updateTrees=addCityStreets(group,textures,instanced,mobile);
+  const updateMobile=mobile&&instanced?createMobileCityBatches(group):null;
+  const updateLandscape:typeof updateTrees=(camera,reduced,tier)=>{updateTrees(camera,reduced,tier);updateMobile?.(camera);};
+  const sectors=sectorizeScenery(group,mesh=>mesh.userData.mobileCompact?undefined:mesh.userData.treeLOD!==undefined?(mobile?210:128):mesh.userData.cityFurniture?(mobile?280:175):mesh.userData.citySector?(mobile?210:115):undefined);
   group.updateMatrixWorld(true);
   const occluders=cityBuildings.map(b=>{
     const component=new THREE.Box3(new THREE.Vector3(b.x-b.width/2,0,b.z-b.depth/2),new THREE.Vector3(b.x+b.width/2,b.height,b.z+b.depth/2));
@@ -275,14 +293,14 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean){
   const occlusion=createOcclusionCulling(occluders,collectOcclusionCandidates(group));
   // A bounded pool lights both the car and nearby objects; the baked atlas
   // covers more distant streetlights without hundreds of dynamic lights.
-  const points=Array.from({length:5},()=>{const l=new THREE.PointLight('#ffc080',0,35,2);group.add(l);return l;});
-  const heads=[-1,1].map(()=>{const l=new THREE.SpotLight('#d3eaff',155,48,.43,.65,2);group.add(l,l.target);return l;});
+  const points=Array.from({length:mobile?2:5},()=>{const l=new THREE.PointLight('#ffc080',0,35,2);group.add(l);return l;});
+  const heads=(mobile?[-1]:[-1,1]).map(()=>{const l=new THREE.SpotLight('#d3eaff',155,48,.43,.65,2);group.add(l,l.target);return l;});
   let lastX=Infinity,lastZ=Infinity,lastReduced=false;
   function updateLights(position:THREE.Vector3,rotation:THREE.Quaternion,reduced:boolean){
-    if((position.x-lastX)**2+(position.z-lastZ)**2>9||reduced!==lastReduced){
+    if((position.x-lastX)**2+(position.z-lastZ)**2>(mobile?64:9)||reduced!==lastReduced){
       lastX=position.x;lastZ=position.z;lastReduced=reduced;
       const nearest=[...cityLightSources,...cityTerraceLights].map(s=>({s,d:(s.x-position.x)**2+(s.z-position.z)**2})).sort((a,b)=>a.d/Math.sqrt(a.s.strength)-b.d/Math.sqrt(b.s.strength)).slice(0,5);
-      points.forEach((l,i)=>{const n=nearest[i];l.visible=!!n&&i<(reduced?2:5)&&n.d<35**2;if(n){l.position.set(n.s.x,n.s.y,n.s.z);l.color.set(n.s.color);l.intensity=n.s.strength;}});
+      points.forEach((l,i)=>{const n=nearest[i];const active=!!n&&i<(reduced?2:5)&&n.d<35**2;l.visible=mobile||active;if(n){l.position.set(n.s.x,n.s.y,n.s.z);l.color.set(n.s.color);l.intensity=active?n.s.strength:0;}});
     }
     heads.forEach((l,i)=>{
       l.visible=!reduced||i===0;const side=i===0?-1:1;
@@ -292,6 +310,12 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean){
   }
   // Rain is a single dynamic shader batch, not part of the static scenery sectors.
   const rain=createCityRain(lighting.lightmap);group.add(rain.mesh);
+  if(mobile){
+    // Only the meshes/groups in this immutable city are frozen. Lights and
+    // their targets, checkpoint halos and vehicle transforms remain dynamic.
+    group.updateMatrixWorld(true);
+    group.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Group){o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;}});
+  }
   cube.dispose();
   return {group,update,updateLights,updateLandscape,cityOcclusion:occlusion,refresh:sectors.refresh,lighting,rain,surfaceMaps};
 }

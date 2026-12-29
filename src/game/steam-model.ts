@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry } from './vehicle-detail';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 
@@ -13,27 +14,27 @@ function builder(root:THREE.Group){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();
     shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geo=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:4,steps:1});
+    const geo=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:4,steps:1});
     geo.translate(0,0,-d/2+b);return mesh(geo,mat,p);
   }
   function cylinder(a:Point,b:Point,r1:number,r2:number,mat:THREE.Material,n=48){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r2,r1,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r2,r1,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function lathe(profile:number[][],p:Point,mat:THREE.Material,alongZ=false,n=64){
-    const object=mesh(new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),n),mat,p);
+    const object=mesh(new VehicleLatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),n),mat,p);
     if(alongZ)object.rotation.x=Math.PI/2;return object;
   }
   function ring(radius:number,tube:number,p:Point,mat:THREE.Material,axis:'x'|'y'|'z'='z',n=48){
-    const object=mesh(new THREE.TorusGeometry(radius,tube,12,n),mat,p);
+    const object=mesh(new VehicleTorusGeometry(radius,tube,12,n),mat,p);
     if(axis==='x')object.rotation.y=Math.PI/2;if(axis==='y')object.rotation.x=Math.PI/2;return object;
   }
   function sphere(p:Point,r:Point,mat:THREE.Material,n=24){
-    const object=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...r);return object;
+    const object=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...r);return object;
   }
   function pipe(points:Point[],r:number,mat:THREE.Material){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,12,false),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,12,false),mat);
   }
   return {mesh,box,cylinder,lathe,ring,sphere,pipe};
 }
@@ -125,7 +126,7 @@ export function addSteamBody(body:THREE.Group,m:Materials){
   for(const z of [.53,1.56]){
     const shape=new THREE.Shape();shape.moveTo(-.64,.92);shape.lineTo(.64,.92);shape.lineTo(.64,1.51);shape.lineTo(-.64,1.51);shape.closePath();
     for(const s of [-1,1]){const hole=new THREE.Path();hole.absarc(s*.33,1.23,.206,0,Math.PI*2,true);shape.holes.push(hole);}
-    const geo=new THREE.ExtrudeGeometry(shape,{depth:.07,bevelEnabled:true,bevelSegments:3,bevelSize:.014,bevelThickness:.014,curveSegments:32});
+    const geo=new VehicleExtrudeGeometry(shape,{depth:.07,bevelEnabled:true,bevelSegments:3,bevelSize:.014,bevelThickness:.014,curveSegments:32});
     mesh(geo,m.paint,[0,0,z-.035]);
     for(const s of [-1,1])ring(.205,.021,[s*.33,1.23,z+Math.sign(z-1)*.056],brass,'z',64);
   }
@@ -133,12 +134,12 @@ export function addSteamBody(body:THREE.Group,m:Materials){
   // Arched roof, rolled edges, and parallel roof seams.
   const roof=new THREE.Shape();
   roof.moveTo(-.80,1.49);roof.quadraticCurveTo(0,1.94,.80,1.49);roof.lineTo(.80,1.55);roof.quadraticCurveTo(0,2.01,-.80,1.55);roof.closePath();
-  const roofGeo=new THREE.ExtrudeGeometry(roof,{depth:1.28,bevelEnabled:true,bevelSegments:3,bevelSize:.013,bevelThickness:.013,curveSegments:48});
+  const roofGeo=new VehicleExtrudeGeometry(roof,{depth:1.28,bevelEnabled:true,bevelSegments:3,bevelSize:.013,bevelThickness:.013,curveSegments:48});
   mesh(roofGeo,iron,[0,0,.40]);
   // Fill the curved gables, keeping the round windows unobstructed.
   const gable=new THREE.Shape();gable.moveTo(-.64,1.48);gable.lineTo(.64,1.48);
   gable.lineTo(.64,1.60);gable.quadraticCurveTo(0,1.88,-.64,1.60);gable.closePath();
-  for(const z of [.53,1.56])mesh(new THREE.ExtrudeGeometry(gable,{depth:.07,bevelEnabled:true,bevelSegments:3,bevelSize:.01,bevelThickness:.01,curveSegments:32}),m.paint,[0,0,z-.035]);
+  for(const z of [.53,1.56])mesh(new VehicleExtrudeGeometry(gable,{depth:.07,bevelEnabled:true,bevelSegments:3,bevelSize:.01,bevelThickness:.01,curveSegments:32}),m.paint,[0,0,z-.035]);
   for(const x of [-.7,.7])cylinder([x,1.59,.40],[x,1.59,1.68],.022,.022,brass,24);
   // Firebox, seat, controls, coal bunker visible through the rear windows.
   box([.78,.44,.28],[0,.77,.71],iron,.05);

@@ -1,8 +1,8 @@
 # Ramp Rivals — Corridas 3D low-poly
 
-Jogo de condução para telemóvel e navegador, feito em Expo SDK 58. Inclui uma garagem plana, uma pista de terreno difícil e um circuito de corridas para escolher três carroçarias 3D com a mesma física, a solo ou com amigos.
+Jogo de condução para telemóvel e navegador, feito em Expo SDK 58. A solo, estão disponíveis dois mapas: Rota dos Cumes e Cidade Néon, ambos com três voltas. As 15 carroçarias têm a mesma física. A competição online mantém temporariamente o circuito original.
 
-O estado confirmado das funcionalidades, versões instaladas e próximos passos está em [docs/implementation-plan.md](docs/implementation-plan.md). O nome apresentado é **Ramp Rivals**; os identificadores técnicos existentes, os nomes dos veículos e **Desafio da Serra** são preservados. A autenticação, os perfis e os resultados de competição usam Supabase: segue [as instruções de configuração](docs/supabase-setup.md) para aplicar a migração e configurar cliente/servidor. Sem credenciais, a condução livre e o desafio local continuam disponíveis; a validação contra um projeto Supabase real está pendente.
+O estado confirmado das funcionalidades, versões instaladas e próximos passos está em [docs/implementation-plan.md](docs/implementation-plan.md). O nome apresentado é **Ramp Rivals**; os identificadores técnicos existentes, os nomes dos veículos e **Desafio da Serra** são preservados. A autenticação, os perfis e os resultados de competição usam Supabase: segue [as instruções de configuração](docs/supabase-setup.md) para aplicar a migração e configurar cliente/servidor. Sem credenciais, os dois percursos a solo continuam disponíveis; a validação contra um projeto Supabase real está pendente.
 
 No menu principal, abre a **Garagem** para escolher o carro. Seleciona um **Percurso** e prime **Jogar**. Podes visitar as definições ou o perfil antes de carregar a pista. Para multiplayer, abre **Lobby** e cria uma sala ou introduz o código de convite. Durante a condução, **Menu → Sair para o menu principal** fecha a cena.
 

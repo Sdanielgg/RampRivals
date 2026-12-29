@@ -1,6 +1,7 @@
 import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, Plane, Quaternion, SAPBroadphase, Vec3, World } from 'cannon-es';
 import { terrainHeights, terrainHeightAt, trail, trailStart } from './terrain';
 import { TerrainVehicle } from './terrain-vehicle';
+import { installHeightfieldRayBounds } from './heightfield-ray-bounds';
 import { createRolloverDetector, ghostDuration, vehicleCollisionGroup, vehicleCollisionMask } from './respawn-rules';
 import { defaultVehicleId,sharedVehiclePhysics,sharedStuntSuspension,type VehicleId } from './vehicles';
 import { fitWheelToTerrain } from './wheel-terrain';
@@ -75,8 +76,8 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' 
   ground.addShape(plane);
   ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
   world.addBody(ground);
-  if (includeChallenge === 'stunt') { addStuntCollisions(world, terrainMaterial); return world; }
-  if (includeChallenge === 'city') { addCityCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);return world; }
+  if (includeChallenge === 'stunt') { addStuntCollisions(world, terrainMaterial);installHeightfieldRayBounds(world);return world; }
+  if (includeChallenge === 'city') { addCityCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
   // Cannon's heightfield raycasts assume square tiles. Share edge samples so
   // suspension rays hit every section of the long course without gaps.
   for (let row = 0; row < trail.rows - 1; row += trail.columns - 1) {
@@ -92,6 +93,7 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' 
   addRaceTrackCollisions(world, terrainMaterial);
 
   if (includeChallenge) addChallengeCollisions(world, terrainMaterial);
+  installHeightfieldRayBounds(world);
   return world;
 }
 

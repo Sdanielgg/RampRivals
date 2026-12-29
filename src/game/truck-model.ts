@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry,vehicleSegments } from './vehicle-detail';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 
@@ -12,10 +13,11 @@ function builder(root:THREE.Group){
   function box(size:Point,p:Point,mat:THREE.Material,r=.025){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geometry=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:5,steps:1});
+    const geometry=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:5,steps:1});
     geometry.translate(0,0,-d/2+b);return mesh(geometry,mat,p);
   }
   function patch(rows:number,cols:number,point:(u:number,v:number)=>Point,mat:THREE.Material,reverse=false){
+    rows=vehicleSegments(rows,4);cols=vehicleSegments(cols,3);
     const vertices:number[]=[],indices:number[]=[];
     for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
       vertices.push(...point(i/rows,j/cols));
@@ -27,18 +29,18 @@ function builder(root:THREE.Group){
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeVertexNormals();return mesh(geo,mat);
   }
   function tube(points:Point[],r:number,mat:THREE.Material,n=24,closed=false){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
   }
   function rod(a:Point,b:Point,r:number,mat:THREE.Material,n=24){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function ellipsoid(p:Point,scale:Point,mat:THREE.Material,n=32){
-    const object=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
+    const object=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
   }
   function ring(radius:number,r:number,p:Point,mat:THREE.Material,n=48){
-    return mesh(new THREE.TorusGeometry(radius,r,12,n),mat,p);
+    return mesh(new VehicleTorusGeometry(radius,r,12,n),mat,p);
   }
   return {mesh,box,patch,tube,rod,ellipsoid,ring};
 }
@@ -164,7 +166,7 @@ export function addTruckBody(body:THREE.Group,m:Materials){
   for(const z of [df0,df1])patch(44,14,(u,v)=>deflector(z,u*2-1,v),paint,z===df0);
   patch(36,24,(u,v)=>deflector(THREE.MathUtils.lerp(df0,df1,u),v*2-1,0),paint,true);
   for(const s of [-1,1]){
-    const horn=mesh(new THREE.CylinderGeometry(.026,.052,.25,32,1,true),m.metal,[s*.60,1.999,-1.08]);horn.rotation.x=Math.PI/2;
+    const horn=mesh(new VehicleCylinderGeometry(.026,.052,.25,32,1,true),m.metal,[s*.60,1.999,-1.08]);horn.rotation.x=Math.PI/2;
     rod([s*.60,1.94,-1.05],[s*.60,2.00,-1.05],.016,trim,16);
   }
   // A full closed tractor chassis, not an open truck body with a missing floor.
@@ -173,7 +175,7 @@ export function addTruckBody(body:THREE.Group,m:Materials){
     box([.15,.17,3.60],[s*.53,.04,.02],trim,.028);
     for(const z of [-1.40,-.64,.15,.86,1.55])box([.19,.04,.16],[s*.53,-.193,z],deck,.010);
     // Twin horizontal fuel/air reservoirs under the catwalk.
-    const tank=mesh(new THREE.CylinderGeometry(.19,.19,.70,48,1),m.metal,[s*.76,.22,.33]);tank.rotation.x=Math.PI/2;
+    const tank=mesh(new VehicleCylinderGeometry(.19,.19,.70,48,1),m.metal,[s*.76,.22,.33]);tank.rotation.x=Math.PI/2;
     ellipsoid([s*.76,.22,-.015],[.19,.19,.07],m.metal,32);
     ellipsoid([s*.76,.22,.675],[.19,.19,.07],m.metal,32);
     for(const z of [.10,.55]){
@@ -206,7 +208,7 @@ export function addTruckBody(body:THREE.Group,m:Materials){
   shape.moveTo(-.52,.10);shape.lineTo(-.48,-.35);shape.lineTo(-.29,-.48);shape.lineTo(.29,-.48);
   shape.lineTo(.48,-.35);shape.lineTo(.52,.10);shape.lineTo(.39,.41);shape.lineTo(.13,.41);
   shape.lineTo(.065,.13);shape.quadraticCurveTo(0,.01,-.065,.13);shape.lineTo(-.13,.41);shape.lineTo(-.39,.41);shape.closePath();
-  const plate=new THREE.ExtrudeGeometry(shape,{depth:.07,bevelEnabled:true,bevelThickness:.016,bevelSize:.014,bevelSegments:4,steps:1,curveSegments:20});
+  const plate=new VehicleExtrudeGeometry(shape,{depth:.07,bevelEnabled:true,bevelThickness:.016,bevelSize:.014,bevelSegments:4,steps:1,curveSegments:20});
   const coupling=mesh(plate,chassis,[0,.49,.93]);coupling.rotation.x=-Math.PI/2;coupling.rotation.z=Math.PI;
   for(const s of [-1,1]){
     for(const z of [.63,1.28])box([.11,.03,.13],[s*.38,.53,z],silver,.011);
@@ -224,17 +226,17 @@ export function createTruckWheel(spec:VehicleSpec,metal:THREE.MeshStandardMateri
   rubber.flatShading=false;rubber.roughness=.91;
   const rim=new THREE.MeshStandardMaterial({name:'metal',color:'#878f95',metalness:.86,roughness:.37,normalScale:new THREE.Vector2(.30,.30)});
   const profile=[[.56,-.92],[.73,-1],[.93,-.90],[1,-.60],[1,.60],[.93,.90],[.73,1],[.56,.92],[.56,-.92]].map(([rad,width])=>new THREE.Vector2(rad*r,width*w*.5));
-  mesh(new THREE.LatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
   for(const s of [-1,1]){
     const x=s*w*.42;
-    const disc=mesh(new THREE.CylinderGeometry(r*.65,r*.65,.040,64),rim,[x,0,0]);disc.rotation.z=Math.PI/2;
-    const hub=mesh(new THREE.CylinderGeometry(r*.26,r*.26,.08,48),metal,[s*w*.49,0,0]);hub.rotation.z=Math.PI/2;
+    const disc=mesh(new VehicleCylinderGeometry(r*.65,r*.65,.040,64),rim,[x,0,0]);disc.rotation.z=Math.PI/2;
+    const hub=mesh(new VehicleCylinderGeometry(r*.26,r*.26,.08,48),metal,[s*w*.49,0,0]);hub.rotation.z=Math.PI/2;
     ring(r*.65,.019,[s*w*.51,0,0],metal,64).rotation.y=Math.PI/2;
     ring(r*.27,.013,[s*w*.62,0,0],rim,48).rotation.y=Math.PI/2;
     for(let i=0;i<10;i++){
       const a=i/10*Math.PI*2;
       const hole=mesh(new THREE.CircleGeometry(.033,24),rubber,[s*w*.495,Math.cos(a)*r*.47,Math.sin(a)*r*.47]);hole.rotation.y=s*Math.PI/2;
-      const lug=mesh(new THREE.CylinderGeometry(.021,.021,.029,12),metal,[s*w*.55,Math.cos(a)*r*.32,Math.sin(a)*r*.32]);lug.rotation.z=Math.PI/2;
+      const lug=mesh(new VehicleCylinderGeometry(.021,.021,.029,12),metal,[s*w*.55,Math.cos(a)*r*.32,Math.sin(a)*r*.32]);lug.rotation.z=Math.PI/2;
     }
   }
   // Dense shoulder tread and two longitudinal grooves.

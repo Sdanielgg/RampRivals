@@ -1,4 +1,5 @@
-import { Quaternion, RaycastResult, RaycastVehicle, Vec3, type WheelInfo } from 'cannon-es';
+import { AABB, Quaternion, RaycastResult, RaycastVehicle, Vec3, type WheelInfo } from 'cannon-es';
+import { beginTerrainRayBatch } from './heightfield-ray-bounds';
 
 // Sweep the lower tyre contour along the suspension axis. A centre ray alone
 // misses the uphill shoulder and lets the tyre cut into banks and small crests.
@@ -18,6 +19,7 @@ export class TerrainVehicle extends RaycastVehicle {
   private readonly up = new Vec3();
   private readonly velocity = new Vec3();
   private readonly steeringRotation = new Quaternion();
+  private readonly wheelBounds=new AABB();
 
   constructor(options: ConstructorParameters<typeof RaycastVehicle>[0], private readonly wheelWidth: number) {
     super(options);
@@ -37,7 +39,19 @@ export class TerrainVehicle extends RaycastVehicle {
     wheel.directionWorld.cross(this.axle, this.rolling);
     const response = this.chassisBody.collisionResponse;
     this.chassisBody.collisionResponse = false;
+    const origin=wheel.chassisConnectionPointWorld,extent=this.wheelWidth/2;
+    const distance=maxLength+wheel.radius;
+    // All tread samples start within this rectangle and extend at most
+    // distance along the suspension. A single broadphase query covers them.
+    const ex=Math.abs(this.axle.x)*extent+Math.abs(this.rolling.x)*wheel.radius+.0001;
+    const ey=Math.abs(this.axle.y)*extent+Math.abs(this.rolling.y)*wheel.radius+.0001;
+    const ez=Math.abs(this.axle.z)*extent+Math.abs(this.rolling.z)*wheel.radius+.0001;
+    const dx=wheel.directionWorld.x*distance,dy=wheel.directionWorld.y*distance,dz=wheel.directionWorld.z*distance;
+    this.wheelBounds.lowerBound.set(origin.x+Math.min(0,dx)-ex,origin.y+Math.min(0,dy)-ey,origin.z+Math.min(0,dz)-ez);
+    this.wheelBounds.upperBound.set(origin.x+Math.max(0,dx)+ex,origin.y+Math.max(0,dy)+ey,origin.z+Math.max(0,dz)+ez);
+    let endBatch=()=>{};
     try {
+      endBatch=beginTerrainRayBatch(this.world!,this.wheelBounds);
       for (const sample of tyreSamples) {
         const across = sample.across * this.wheelWidth / 2;
         const along = sample.along * wheel.radius;
@@ -60,7 +74,7 @@ export class TerrainVehicle extends RaycastVehicle {
         result.hitFaceIndex = this.probe.hitFaceIndex;
       }
     } finally {
-      this.chassisBody.collisionResponse = response;
+      endBatch();this.chassisBody.collisionResponse = response;
     }
     result.groundObject = 0;
     wheel.isInContact = result.hasHit;

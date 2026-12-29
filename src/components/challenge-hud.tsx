@@ -30,7 +30,7 @@ export function ChallengeOverlay({ status, onReplay, onLeave, onChooseCar }: { s
         <Text style={styles.next}>{vehicles[status.vehicleId].name} · melhor nesta sessão: {formatRaceTime(status.best ?? status.elapsed)}</Text>
         <Pressable accessibilityRole="button" onPress={onReplay} style={({ pressed }) => [styles.primary, pressed && styles.pressed]}><Text style={styles.primaryText}>Tentar outra vez</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={onChooseCar} style={styles.secondary}><Text style={styles.secondaryText}>Escolher outro carro</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={onLeave} style={styles.secondary}><Text style={styles.secondaryText}>Voltar à condução livre</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={onLeave} style={styles.secondary}><Text style={styles.secondaryText}>Voltar ao menu principal</Text></Pressable>
       </ScrollView></View></SafeAreaView>
     </Modal>
   </>;

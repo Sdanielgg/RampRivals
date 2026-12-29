@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry,VehicleBoxGeometry } from './vehicle-detail';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 import { displacementNoise } from './noise-displacement';
@@ -13,22 +14,22 @@ function builder(root:THREE.Group){
   function box(size:Point,p:Point,mat:THREE.Material,r=.025){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geometry=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
+    const geometry=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
     geometry.translate(0,0,-d/2+b);return mesh(geometry,mat,p);
   }
   function rod(a:Point,b:Point,r:number,mat:THREE.Material,n=20){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function tube(points:Point[],r:number,mat:THREE.Material,n=24,closed=false){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
   }
   function ring(radius:number,r:number,p:Point,mat:THREE.Material,n=48){
-    return mesh(new THREE.TorusGeometry(radius,r,12,n),mat,p);
+    return mesh(new VehicleTorusGeometry(radius,r,12,n),mat,p);
   }
   function ellipse(p:Point,scale:Point,mat:THREE.Material,n=24){
-    const o=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);o.scale.set(...scale);return o;
+    const o=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);o.scale.set(...scale);return o;
   }
   return {mesh,box,rod,tube,ring,ellipse};
 }
@@ -43,7 +44,7 @@ function timberGeometry(size:Point,seed:number){
   const longest=size.indexOf(Math.max(...size));
   const small=size[longest]<.50;
   const counts=size.map((value,i)=>i===longest?Math.max(small?6:9,Math.min(small?10:30,Math.ceil(value*13))):Math.max(small?3:4,Math.min(small?5:13,Math.ceil(value*(small?24:48)))));
-  const geo=new THREE.BoxGeometry(...size,counts[0],counts[1],counts[2]);
+  const geo=new VehicleBoxGeometry(...size,counts[0],counts[1],counts[2]);
   const pos=geo.getAttribute('position'),normal=geo.getAttribute('normal'),color=new Float32Array(pos.count*3);
   const r=Math.min(.023,...size.map(x=>x*.18)),core=size.map(x=>x*.5-r);
   for(let i=0;i<pos.count;i++){
@@ -150,7 +151,7 @@ export function addWagonBody(body:THREE.Group,m:Materials){
   for(let i=0;i<staves;i++){
     const theta=i/staves*Math.PI*2;
     // Each curved stave has real geometry with colour grain running vertically.
-    const geo=new THREE.BoxGeometry(.091,.60,.029,6,24,2);
+    const geo=new VehicleBoxGeometry(.091,.60,.029,6,24,2);
     const p=geo.getAttribute('position'),c=new Float32Array(p.count*3);
     for(let j=0;j<p.count;j++){
       const x=p.getX(j),y=p.getY(j),z=p.getZ(j),a=theta+x/.265;
@@ -163,7 +164,7 @@ export function addWagonBody(body:THREE.Group,m:Materials){
     mesh(geo,i%3===0?darkWood:wood,barrelCentre);
   }
   for(const y of [-.225,-.10,.10,.225]){
-    const hoop=mesh(new THREE.CylinderGeometry(barrelRadius(y)+.019,barrelRadius(y)+.019,.044,64,1,true),iron,[barrelCentre[0],barrelCentre[1]+y,barrelCentre[2]]);
+    const hoop=mesh(new VehicleCylinderGeometry(barrelRadius(y)+.019,barrelRadius(y)+.019,.044,64,1,true),iron,[barrelCentre[0],barrelCentre[1]+y,barrelCentre[2]]);
     hoop.material.side=THREE.DoubleSide;
   }
   for(let i=0;i<5;i++){
@@ -200,9 +201,9 @@ export function createWagonWheel(spec:VehicleSpec,metal:THREE.MeshStandardMateri
   // Thick forged rim and narrow rubber contact band. Both share the common
   // wheel radius; the many wooden spokes rotate with each physical wheel.
   const profile=[[.77,-.46],[.92,-.49],[.99,-.40],[1,-.28],[1,.28],[.99,.40],[.92,.49],[.77,.46],[.77,-.46]].map(([rad,x])=>new THREE.Vector2(rad*r,x*w));
-  mesh(new THREE.LatheGeometry(profile,72),band).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,72),band).rotation.z=Math.PI/2;
   const tread=[[.985,-.25],[1,-.22],[1,.22],[.985,.25]].map(([rad,x])=>new THREE.Vector2(rad*r,x*w));
-  mesh(new THREE.LatheGeometry(tread,72),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(tread,72),rubber).rotation.z=Math.PI/2;
   for(const s of [-1,1])ring(r*.93,.014,[s*w*.47,0,0],metal,48).rotation.y=Math.PI/2;
   // Wooden rim segments, real curved geometry with consistent vertex grain.
   for(let i=0;i<12;i++){

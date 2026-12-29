@@ -142,6 +142,29 @@ if(process.argv.includes('--lap')){
  }
  assert.equal(trial.status().lap,2,'A real car completes the full urban route');racer.dispose();
 }
+if(process.argv.includes('--mobile')){
+ const mobile=createCityScene(tex,true,true);mobile.group.visible=true;
+ function visibleBatchCounts(c,d){
+  const pt=cityPointAt(d),next=cityPointAt(d+18);
+  const camera=new THREE.PerspectiveCamera(54,2556/1179,.1,460);
+  camera.position.set(pt.x-pt.dx*9,cityHeightAt(pt.x,pt.z)+4.2,pt.z-pt.dz*9);
+  camera.lookAt(next.x,cityHeightAt(next.x,next.z)+1.75,next.z);camera.updateMatrixWorld(true);
+  c.updateLandscape(camera.position,true,2);c.refresh();c.group.updateMatrixWorld(true);
+  const frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  let draws=0,triangles=0,neon=0;
+  c.group.traverseVisible(o=>{if(o.isMesh&&(!o.frustumCulled||frustum.intersectsObject(o))){draws++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3*(o.isInstancedMesh?o.count:1);if(o.material.emissiveIntensity>1)neon++;}});
+  return {draws,triangles,neon};
+ }
+ const samples=[6,70,190,360,600,840,1150,1590];
+ const base=samples.map(d=>visibleBatchCounts(city,d)),phone=samples.map(d=>visibleBatchCounts(mobile,d));
+ let baseTotal=base.reduce((t,v)=>t+v.draws,0),phoneTotal=phone.reduce((t,v)=>t+v.draws,0);
+ console.log('Mobile vs desktop camera-selected batches (not GPU timing):',JSON.stringify({base,phone,baseTotal,phoneTotal}));
+ assert(phoneTotal<baseTotal*.8,'Mobile static batching reduces visible batch count');
+ assert(phone.some(v=>v.neon>0),'Neon remains visible');
+ assert(mobile.cityOcclusion.occluderCount===cityBuildings.length);
+ mobile.lighting.dispose();mobile.surfaceMaps.dispose();
+}
+
 if(process.argv.includes('--fallback')){
  const fallback=createCityScene(tex,false);fallback.group.visible=true;let instances=0,meshes=0;
  fallback.group.traverse(o=>{if(o.isInstancedMesh)instances++;if(o.isMesh){meshes++;assert(o.geometry.getAttribute('position').count>0);}});

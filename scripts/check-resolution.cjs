@@ -57,3 +57,43 @@ const count=copied.length;assert(post.render(camera,car,90,1/60,false,false));as
 post.resize(768,432);error=1282;assert.equal(post.render(camera,car,0,1/60,false,true),false);assert(!post.canPresentScaled(1280,720));
 post.dispose();
 console.log('PASS dynamic resolution: hysteresis, slow/fast frames, pauses, native viewport, full-resolution HUD, reduced mode and failure recovery.');
+
+const {createNativeFrameTarget}=load('native-frame-target');
+const nativeScaler=createResolutionScaler(true);
+assert.equal(nativeScaler.scale,.6,'Mobile begins at a safe render budget');
+for(let i=0;i<20;i++)nativeScaler.sample(.32);
+assert.equal(nativeScaler.scale,.6,'Very slow native frames stay at the lower resolution');
+for(let i=0;i<1200;i++)nativeScaler.sample(1/60);
+assert.equal(nativeScaler.scale,1,'Fast native frames can restore resolution');
+
+let nativeTarget=null,worldDraws=[],nativePresents=[],nativeResizes=[],nativeGlow=[],nativeChecks=0,broken=false;
+const fakeNative={
+  capabilities:{maxTextureSize:8192},
+  getContext:()=>({FRAMEBUFFER:1,FRAMEBUFFER_COMPLETE:2,checkFramebufferStatus(){nativeChecks++;return broken?0:2;}}),
+  setRenderTarget(target){nativeTarget=target;},
+  setViewport(){},setScissor(){},setScissorTest(){},
+  render(scene){const mat=scene.children[0].material;assert(mat.uniforms.worldImage.value.isTexture);if(nativeTarget){nativeGlow.push([nativeTarget.width,nativeTarget.height]);assert(mat.uniforms.stepSize);return;}nativePresents.push(mat.uniforms.glowStrength.value);},
+  copyFramebufferToTexture(){throw Error('Native path must never copy the default framebuffer');},
+};
+const nativeFrame=createNativeFrameTarget(fakeNative);
+const phone={width:2556,height:1179};
+const nativeDraw=()=>worldDraws.push(nativeTarget?[nativeTarget.width,nativeTarget.height,nativeTarget.samples]:null);
+const nativeResize=s=>nativeResizes.push(s);
+assert.deepEqual(nativeFrame.render(phone,.6,nativeResize,nativeDraw),{width:1534,height:707});
+assert.deepEqual(worldDraws,[[1534,707,0]]);
+assert.equal(nativeTarget,null);
+assert.equal(nativePresents.length,1);
+assert.equal(nativeChecks,1);
+nativeFrame.render(phone,.6,nativeResize,nativeDraw);
+assert.equal(nativeChecks,1,'No framebuffer status query each frame');
+nativeFrame.setGlow(true);nativeFrame.render(phone,.6,nativeResize,nativeDraw);
+assert.deepEqual(nativeGlow,[[256,118]]);assert.equal(worldDraws.length,3,'Image-based glow does not redraw the world');assert(nativePresents.at(-1)>0);
+nativeFrame.setGlow(false);nativeFrame.render(phone,.6,nativeResize,nativeDraw);assert.equal(nativeGlow.length,1);assert.equal(nativePresents.at(-1),0);
+broken=true;
+assert.deepEqual(nativeFrame.render(phone,.7,nativeResize,nativeDraw),phone);
+assert.equal(nativeFrame.enabled,false);
+assert.equal(worldDraws.at(-1),null,'Framebuffer failure falls back to one full-resolution draw');
+assert.equal(nativePresents.length,4);
+assert.equal(nativeTarget,null);
+nativeFrame.dispose();
+console.log('PASS native render target: 2556x1179 -> 1534x707, zero framebuffer copies, no MSAA, one world draw, safe fallback.');

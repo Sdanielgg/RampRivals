@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { withVehicleDetail,type VehicleDetail } from './vehicle-detail';
 import { vehicles, defaultVehicleId, type VehicleSpec } from './vehicles';
 import { addTrailBody, batchModel, createTrailWheel } from './trail-models';
 import { addCartBody,createCartWheel } from './cart-model';
@@ -19,7 +20,11 @@ import { textureVehicle, type ProceduralTextures } from './procedural-textures';
 import { attachVehicleLighting, emissiveMaterial } from './emissive';
 import { createGhostVisual } from './ghost-visual';
 
-export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId], textures?: ProceduralTextures) {
+export function createVehicleModel(spec: VehicleSpec = vehicles[defaultVehicleId], textures?: ProceduralTextures, detail:VehicleDetail='high') {
+  return withVehicleDetail(detail,()=>buildVehicleModel(spec,textures));
+}
+
+function buildVehicleModel(spec:VehicleSpec,textures?:ProceduralTextures){
   const body = new THREE.Group();
   body.name = spec.name;
   const paint = new THREE.MeshStandardMaterial({ name: 'paint', color: spec.color, roughness: .58, metalness: .12, flatShading: true });

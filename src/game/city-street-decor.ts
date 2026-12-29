@@ -8,7 +8,7 @@ import { createInstancedBatch,type StaticInstance } from './gpu-instancing';
 import { PaintedMesh,seededRandom } from './visual-theme';
 import { textureMesh,type ProceduralTextures } from './procedural-textures';
 
-export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,instanced:boolean){
+export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,instanced:boolean,mobile=false){
   const treeItems=Object.fromEntries(treeSpecies.map(s=>[s,[]])) as unknown as Record<TreeSpecies,StaticInstance[]>;
   const materials:Record<string,{items:StaticInstance[];shape:'cube'|'cylinder'|'sphere'|'umbrella'|'leaf';kind?:'concrete'|'metal'|'paint'|'foliage';emission?:string;intensity?:number;names:Set<string>}>={};
   function item(name:string,shape:'cube'|'cylinder'|'sphere'|'umbrella'|'leaf',x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0,kind?:'concrete'|'metal'|'paint'|'foliage',emission?:string,intensity?:number){
@@ -24,7 +24,7 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
     item('Canteiros das árvores','cube',t.x,base+.125,t.z,1.75,.25,1.75,'#78747b',0,'concrete');
     item('Terra dos canteiros','cube',t.x,base+.251,t.z,1.48,.018,1.48,'#6a5040',0,'concrete');
     const rand=seededRandom(t.seed);
-    for(let i=0;i<32;i++){
+    for(let i=0;i<(mobile?16:32);i++){
       const angle=rand()*Math.PI*2,r=1.1+rand()*2.9,x=t.x+Math.cos(angle)*r,z=t.z+Math.sin(angle)*r;
       if(!cityOnSidewalk(x,z)||cityRouteDistance(x,z)<10.7)continue;
       const palette=['#bd4a21','#e3a23b','#d8842a','#bb662c','#e7c04e'];
@@ -32,7 +32,7 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
     }
   }
   const treeGroup=new THREE.Group();treeGroup.name='Árvores de outono da cidade';root.add(treeGroup);
-  const updateTrees=createTreeLOD(treeGroup,textures,instanced,treeItems,'autumn');
+  const updateTrees=createTreeLOD(treeGroup,textures,instanced,treeItems,'autumn',mobile);
   treeGroup.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.userData.cityScenery=true;}});
   // Real cafe tables, four chairs, terrace umbrellas. Positions follow the
   // same pedestrian pavement and simplified physical table footprint.
@@ -98,8 +98,8 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
   }
   function geometry(shape:typeof materials[string]['shape']){
     if(shape==='cube')return new THREE.BoxGeometry(1,1,1);
-    if(shape==='cylinder')return new THREE.CylinderGeometry(.5,.5,1,24,1);
-    if(shape==='sphere')return new THREE.SphereGeometry(.5,16,10);
+    if(shape==='cylinder')return new THREE.CylinderGeometry(.5,.5,1,mobile?10:24,1);
+    if(shape==='sphere')return new THREE.SphereGeometry(.5,mobile?8:16,mobile?6:10);
     if(shape==='leaf'){
       const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute([-.5,0,0,0,.045,-.5,.5,0,0,0,.025,.5,0,.035,0],3));
       geo.setIndex([0,4,1,1,4,2,2,4,3,3,4,0]);geo.computeVertexNormals();return geo;

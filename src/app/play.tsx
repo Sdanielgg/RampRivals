@@ -5,6 +5,8 @@ import type { Client, Room } from 'colyseus.js';
 import { useAuth } from '@/auth/auth-provider';
 import { isVehicleId, NETWORK_VERSION, ROOM_NAME, serverAddress } from '@/game/network-types';
 
+import { resolvePlayableCourse } from '@/game/playable-courses';
+
 const Game = lazy(() => import('@/components/driving-scene'));
 const subscribe = () => () => {};
 const onDevice = () => true;
@@ -13,7 +15,7 @@ const onServer = () => false;
 export default function Play() {
   const { car, course, address, code, mode } = useLocalSearchParams<{ car?: string; course?: string; address?: string; code?: string; mode?: string }>();
   const vehicle = isVehicleId(car) ? car : 'rally';
-  const track = course === 'trail' || course === 'race' || course === 'challenge' || course === 'stunt' || course === 'city' ? course : 'garage';
+  const track = mode === 'online' ? 'garage' : resolvePlayableCourse(course);
   const { getAccessToken } = useAuth();
   const mounted = useSyncExternalStore(subscribe, onDevice, onServer);
   const [connection, setConnection] = useState<{room: Room; client: Client; onAdopt: () => void}>();

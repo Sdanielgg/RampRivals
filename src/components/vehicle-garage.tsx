@@ -19,7 +19,7 @@ export default function VehicleGarage({ visible, current, onClose, onTest }: Pro
           <View style={styles.heading}>
             <Text style={styles.eyebrow}>RAMP RIVALS / {vehicleList.length} VEÍCULOS</Text>
             <Text style={styles.title}>Garagem</Text>
-            <Text style={styles.subtitle}>Escolhe o aspeto e onde queres conduzir. Todos têm o mesmo desempenho.</Text>
+            <Text style={styles.subtitle}>Escolhe o aspeto do veículo. Todos têm o mesmo desempenho.</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Fechar garagem" onPress={onClose} style={styles.close}>
             <Text style={styles.closeText}>Fechar</Text>
@@ -41,17 +41,7 @@ export default function VehicleGarage({ visible, current, onClose, onTest }: Pro
             </View>
             <Text style={styles.benefit}>{spec.benefit}</Text>
             <Text style={styles.tradeoff}>{spec.tradeoff}</Text>
-            <View style={styles.buttons}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Testar ${spec.name} no circuito de corridas`} onPress={() => onTest(spec.id, 'race')} style={styles.testFlat}>
-                <Text style={styles.testFlatText}>Circuito →</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Testar ${spec.name} na pista todo-o-terreno`} onPress={() => onTest(spec.id, 'trail')} style={styles.testTrail}>
-                <Text style={styles.testTrailText}>Todo-o-terreno →</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Testar ${spec.name} no plano`} onPress={() => onTest(spec.id, 'garage')} style={styles.testFlat}>
-                <Text style={styles.testFlatText}>Condução livre →</Text>
-              </Pressable>
-            </View>
+            <View style={styles.buttons}><Pressable accessibilityRole="button" onPress={() => onTest(spec.id, 'garage')} style={styles.testFlat}><Text style={styles.testFlatText}>Selecionar</Text></Pressable></View>
           </View>)}
         </ScrollView>
         <Text style={styles.note}>Física e dimensões de colisão iguais em todos os modelos. A transmissão é selecionada pelo percurso.</Text>

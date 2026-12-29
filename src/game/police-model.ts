@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry,vehicleSegments } from './vehicle-detail';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 import { emissiveMaterial } from './emissive';
@@ -13,10 +14,11 @@ function builder(root:THREE.Group){
   function box(size:Point,p:Point,mat:THREE.Material,r=.025){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geometry=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:5,steps:1});
+    const geometry=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:5,steps:1});
     geometry.translate(0,0,-d/2+b);return mesh(geometry,mat,p);
   }
   function patch(rows:number,cols:number,point:(u:number,v:number)=>Point,mat:THREE.Material,reverse=false){
+    rows=vehicleSegments(rows,4);cols=vehicleSegments(cols,3);
     const vertices:number[]=[],indices:number[]=[];
     for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
       vertices.push(...point(i/rows,j/cols));
@@ -28,18 +30,18 @@ function builder(root:THREE.Group){
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeVertexNormals();return mesh(geo,mat);
   }
   function tube(points:Point[],r:number,mat:THREE.Material,n=24,closed=false){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
   }
   function rod(a:Point,b:Point,r:number,mat:THREE.Material,n=24){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function ellipsoid(p:Point,scale:Point,mat:THREE.Material,n=32){
-    const object=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
+    const object=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
   }
   function ring(radius:number,r:number,p:Point,mat:THREE.Material,n=48){
-    return mesh(new THREE.TorusGeometry(radius,r,12,n),mat,p);
+    return mesh(new VehicleTorusGeometry(radius,r,12,n),mat,p);
   }
   return {mesh,box,patch,tube,rod,ellipsoid,ring};
 }
@@ -209,11 +211,11 @@ export function createPoliceWheel(spec:VehicleSpec,metal:THREE.MeshStandardMater
   const rim=new THREE.MeshStandardMaterial({name:'metal',color:'#8d99a0',metalness:.82,roughness:.36,normalScale:new THREE.Vector2(.30,.30)});
   const disc=new THREE.MeshStandardMaterial({name:'metal',color:'#666f74',metalness:.65,roughness:.49});
   const profile=[[.64,-.94],[.78,-1],[.94,-.91],[1,-.60],[1,.60],[.94,.91],[.78,1],[.64,.94],[.64,-.94]].map(([rad,width])=>new THREE.Vector2(rad*r,width*w*.5));
-  mesh(new THREE.LatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
   for(const s of [-1,1]){
     const x=s*w*.42;
-    const hub=mesh(new THREE.CylinderGeometry(r*.24,r*.24,.06,48),rim,[s*w*.49,0,0]);hub.rotation.z=Math.PI/2;
-    const rotor=mesh(new THREE.CylinderGeometry(r*.63,r*.63,.033,64),disc,[s*w*.27,0,0]);rotor.rotation.z=Math.PI/2;
+    const hub=mesh(new VehicleCylinderGeometry(r*.24,r*.24,.06,48),rim,[s*w*.49,0,0]);hub.rotation.z=Math.PI/2;
+    const rotor=mesh(new VehicleCylinderGeometry(r*.63,r*.63,.033,64),disc,[s*w*.27,0,0]);rotor.rotation.z=Math.PI/2;
     ring(r*.70,.021,[x,0,0],metal,72).rotation.y=Math.PI/2;
     for(let i=0;i<6;i++){
       const a=i/6*Math.PI*2;

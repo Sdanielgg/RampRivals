@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry,vehicleSegments } from './vehicle-detail';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 
@@ -12,10 +13,11 @@ function builder(root:THREE.Group){
   function box(size:Point,p:Point,mat:THREE.Material,r=.025){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geo=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
+    const geo=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
     geo.translate(0,0,-d/2+b);return mesh(geo,mat,p);
   }
   function patch(rows:number,cols:number,point:(u:number,v:number)=>Point,mat:THREE.Material,reverse=false){
+    rows=vehicleSegments(rows,4);cols=vehicleSegments(cols,3);
     const vertices:number[]=[],indices:number[]=[];
     for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
       vertices.push(...point(i/rows,j/cols));
@@ -28,17 +30,17 @@ function builder(root:THREE.Group){
   }
   function rod(a:Point,b:Point,r:number,mat:THREE.Material,n=20){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function tube(points:Point[],r:number,mat:THREE.Material,n=28){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),n,r,12,false),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),n,r,12,false),mat);
   }
   function ring(radius:number,r:number,p:Point,mat:THREE.Material,n=48){
-    return mesh(new THREE.TorusGeometry(radius,r,12,n),mat,p);
+    return mesh(new VehicleTorusGeometry(radius,r,12,n),mat,p);
   }
   function ellipse(p:Point,scale:Point,mat:THREE.Material,n=24){
-    const object=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
+    const object=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
   }
   return {mesh,box,patch,rod,tube,ring,ellipse};
 }
@@ -285,14 +287,14 @@ export function createTramWheel(spec:VehicleSpec,metal:THREE.MeshStandardMateria
   const iron=new THREE.MeshStandardMaterial({name:'metal',color:'#48545a',metalness:.79,roughness:.47,normalScale:new THREE.Vector2(.33,.33)});
   const black=new THREE.MeshStandardMaterial({name:'trim',color:'#272b2c',roughness:.8});
   const profile=[[.68,-.46],[.86,-.49],[.96,-.41],[1,-.26],[1,.26],[.96,.41],[.86,.49],[.68,.46],[.68,-.46]].map(([rad,x])=>new THREE.Vector2(rad*r,x*w));
-  mesh(new THREE.LatheGeometry(profile,72),iron).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,72),iron).rotation.z=Math.PI/2;
   const tread=[[.985,-.23],[1,-.20],[1,.20],[.985,.23]].map(([rad,x])=>new THREE.Vector2(rad*r,x*w));
-  mesh(new THREE.LatheGeometry(tread,72),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(tread,72),rubber).rotation.z=Math.PI/2;
   for(const s of [-1,1]){
     const x=s*w*.465;
     ring(r*.89,.016,[x,0,0],metal,64).rotation.y=Math.PI/2;
-    const disc=mesh(new THREE.CylinderGeometry(r*.79,r*.79,.036,64),iron,[s*w*.37,0,0]);disc.rotation.z=Math.PI/2;
-    const hub=mesh(new THREE.CylinderGeometry(r*.26,r*.26,.054,48),metal,[s*w*.48,0,0]);hub.rotation.z=Math.PI/2;
+    const disc=mesh(new VehicleCylinderGeometry(r*.79,r*.79,.036,64),iron,[s*w*.37,0,0]);disc.rotation.z=Math.PI/2;
+    const hub=mesh(new VehicleCylinderGeometry(r*.26,r*.26,.054,48),metal,[s*w*.48,0,0]);hub.rotation.z=Math.PI/2;
     for(let i=0;i<8;i++){
       const a=i/8*Math.PI*2;
       ellipse([s*w*.433,Math.cos(a)*r*.53,Math.sin(a)*r*.53],[.015,.046,.046],black,16);

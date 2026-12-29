@@ -38,13 +38,14 @@ import { mountainDetail } from './noise-displacement';
 import { createBloom } from './bloom';
 import { createMotionBlur } from './motion-blur';
 import { createResolutionScaler,renderAdaptiveFrame } from './dynamic-resolution';
+import { createNativeFrameTarget } from './native-frame-target';
 import { createAdaptiveShadowResolution,applyShadowResolution } from './adaptive-shadows';
 import { createAdaptiveLOD } from './adaptive-lod';
 import { createAdaptivePostProcessing } from './adaptive-post-processing';
 
 const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{},city:{}};
 
-export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: VehicleId = defaultVehicleId) {
+export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: VehicleId = defaultVehicleId, native=false) {
   // Native GL has no DOM canvas. Three only needs this small surface adapter.
   const canvas = gl.canvas ?? {
     width: gl.drawingBufferWidth, height: gl.drawingBufferHeight,
@@ -53,7 +54,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   };
   // Keep three pinned to r162: Expo Go can expose a WebGLRenderingContext
   // even on GLES 3 devices. r163+ rejects that native context at startup.
-  const renderer = new THREE.WebGLRenderer({ canvas: canvas as HTMLCanvasElement, context: gl, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas as HTMLCanvasElement, context: gl, antialias: !native });
   renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight, false);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -74,6 +75,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const bloom = createBloom(renderer, reflections.mesh, atmosphere);
   bloom.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   const motionBlur = createMotionBlur(renderer);
+  const nativeFrame=native?createNativeFrameTarget(renderer):null;
   motionBlur.resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   const raceTrack = createRaceTrack(textures, gpuInstancing); scene.add(raceTrack);
   let challengeScene: ReturnType<typeof createChallengeScene> | ReturnType<typeof createStuntScene> | ReturnType<typeof createCityScene> | null = null;
@@ -172,7 +174,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   }
   const border = new THREE.Mesh(new THREE.RingGeometry(23, 23.12, 64), new THREE.MeshBasicMaterial({ color: '#e5dfc0', side: THREE.DoubleSide }));
   border.rotation.x = -Math.PI / 2; border.position.y = 0.02; decoration.add(border);
-  let carModel = createVehicleModel(vehicles[initialVehicle], textures); scene.add(carModel.body, ...carModel.wheels);
+  let carModel = createVehicleModel(vehicles[initialVehicle], textures,native?'mobile':'high'); scene.add(carModel.body, ...carModel.wheels);
   let physics = createPhysics(initialVehicle);
   let visualVehicle = initialVehicle;
   let localLocation:TestLocation='garage';
@@ -197,10 +199,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   let snapCamera = true;
   let width = gl.drawingBufferWidth;
   let height = gl.drawingBufferHeight;
-  const resolution=createResolutionScaler();
+  const resolution=createResolutionScaler(native);
   const adaptiveLOD=createAdaptiveLOD();
   const postQuality=createAdaptivePostProcessing();
   let renderWidth=width,renderHeight=height;
+  let diagnosticMode: 'off'|'baseline'|'no-car'|'scale60'='off';
+  let profiledModel:typeof carModel|null=null,profiledCarTriangles=0;
+  let simMs=0,prepMs=0,renderMs=0,occMs=0;
   function resizeWorld(size:{width:number;height:number}){
     bloom.resize(size.width,size.height);
     if(renderWidth===size.width&&renderHeight===size.height)return;
@@ -245,7 +250,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     sun.color.set(weather.sunColor);sun.intensity=weather.sunIntensity;hemisphere.color.set(weather.hemiSky);hemisphere.groundColor.set(weather.hemiGround);hemisphere.intensity=weather.hemiIntensity;
     bloom.setMistScale(weather.mistScale);
     bloom.setCityMist(stunt==='city'&&challengeScene&&'lighting' in challengeScene?challengeScene.lighting.lightmap:null);
-    camera.far=weather.far;camera.updateProjectionMatrix();
+    camera.far=native&&stunt==='city'?Math.min(weather.far,460):weather.far;camera.updateProjectionMatrix();
   }
   function releaseChallenge() {
     surfaceParticles.clear();
@@ -295,7 +300,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (to.revision !== player.revision || to.vehicleId !== player.vehicleId) { from = player; to = player; }
       if (player.id === onlineSession) {
         if (visualVehicle !== player.vehicleId) {
-          removeModel(carModel); carModel = createVehicleModel(vehicles[player.vehicleId], textures); visualVehicle = player.vehicleId;
+          removeModel(carModel); carModel = createVehicleModel(vehicles[player.vehicleId], textures,native?'mobile':'high'); visualVehicle = player.vehicleId;
           scene.add(carModel.body, ...carModel.wheels);
         }
         if (ownRevision !== player.revision) { snapCamera = true; ownRevision = player.revision; }
@@ -323,7 +328,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         let entry = remoteModels.get(player.id);
         if (entry && entry.vehicleId !== player.vehicleId) { removeModel(entry.model); remoteModels.delete(player.id); entry = undefined; }
         if (!entry) {
-          entry = { model: createVehicleModel(vehicles[player.vehicleId], textures), vehicleId: player.vehicleId };
+          entry = { model: createVehicleModel(vehicles[player.vehicleId], textures,native?'mobile':'high'), vehicleId: player.vehicleId };
           remoteModels.set(player.id, entry); scene.add(entry.model.body, ...entry.model.wheels);
         }
         updateModel(entry.model, from, to, alpha);
@@ -348,6 +353,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     return true;
   }
   function frame(dt: number, controls: Controls, gearing: Gearing = 'high', draw = true, frameInterval=dt) {
+    const measuring=diagnosticMode!=='off'&&draw;
+    const began=measuring?performance.now():0;
     const networkInputs: InputCommand[] = onlineSession ? prediction.advance(dt, controls, gearing) : noInputs;
     if (!onlineSession) carModel.setColor(preferredColor ?? vehicles[visualVehicle].color);
     const run = frameInfo.challenge;
@@ -377,6 +384,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       sprayRight.set(1,0,0).applyQuaternion(carModel.body.quaternion);
       surfaceParticles.update(dt,physics.vehicle.wheelInfos,physics.chassis.velocity,sprayRight,level.phase === 'running',visualVehicle==='bike');
     }
+    const simEnd=measuring?performance.now():0;
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
       renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
@@ -418,20 +426,21 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
-      if(!motionBlur.canPresentScaled(width,height))resolution.disable();
-      const scale=resolution.sample(frameInterval);
-      if(!reducedGraphics)applyShadowResolution(sun.shadow,shadowQuality.sample(frameInterval,scale));
+      if(nativeFrame ? !nativeFrame.enabled : !motionBlur.canPresentScaled(width,height))resolution.disable();
+      const adaptiveScale=resolution.sample(frameInterval);
+      const scale = diagnosticMode==='scale60' && !onlineSession && resolution.enabled ? .6 : adaptiveScale;
+      if(!reducedGraphics&&!native)applyShadowResolution(sun.shadow,shadowQuality.sample(frameInterval,scale));
       if(challengeScene && 'updateLandscape' in challengeScene){
-        const tier=adaptiveLOD.sample(frameInterval,scale,reducedGraphics?0:shadowQuality.size,resolution.enabled);
-        challengeScene.updateLandscape(camera.position,reducedGraphics,tier);
+        const tier=adaptiveLOD.sample(frameInterval,scale,reducedGraphics||native?0:shadowQuality.size,resolution.enabled);
+        challengeScene.updateLandscape(camera.position,reducedGraphics||native,tier);
       }else adaptiveLOD.pause();
-      if(!reducedGraphics){
+      if(!reducedGraphics&&!native){
         const postTier=postQuality.sample(frameInterval,scale,shadowQuality.size,resolution.enabled);
         bloom.setQuality(postTier);reflections.setQuality(postTier);
       }else postQuality.pause();
       refreshChallengeSectors?.();
-      if(challengeScene&&'updateLights' in challengeScene)challengeScene.updateLights(carModel.body.position,carModel.body.quaternion,reducedGraphics);
-      if(challengeScene&&'rain' in challengeScene)challengeScene.rain.advance(dt,reducedGraphics,adaptiveLOD.tier);
+      if(challengeScene&&'updateLights' in challengeScene)challengeScene.updateLights(carModel.body.position,carModel.body.quaternion,reducedGraphics||native);
+      if(challengeScene&&'rain' in challengeScene)challengeScene.rain.advance(dt,reducedGraphics||native,adaptiveLOD.tier);
       atmosphere.advance(dt);
       // Emergency lights are cosmetic and use the same time for all rendering passes.
       const lightTime=Date.now()/1000;
@@ -440,14 +449,32 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       reflections.update(carModel.body.position,challengeScene&&challenge.status().courseId==='city'?'city':!!challengeScene&&challenge.status().courseId==='stunt',dt);
       const occlusion=challengeOcclusion??baseOcclusion;
       const atlas=challengeScene?('lighting' in challengeScene?challengeScene.lighting.occlusion:challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;
+      const hideCar=diagnosticMode==='no-car'&&!onlineSession;
+      const diagnosticRoots=hideCar?[carModel.body,...carModel.wheels]:[];
+      const previousVisibility=diagnosticRoots.map(root=>root.visible);
+      if(diagnosticMode!=='off')renderer.info.reset();
       try {
-        occlusion.apply(camera);
-        renderAdaptiveFrame(renderer,{width,height},scale,resizeWorld,
+        diagnosticRoots.forEach(root=>{root.visible=false;});
+        const beforeOcclusion=measuring?performance.now():0;
+        // Software occlusion rasterisation is CPU-side. On mobile city the
+        // compacted instance batches already drop fog-hidden decorations;
+        // do not spend a second CPU pass rasterising the building silhouettes.
+        if(!(native&&challengeScene&&challenge.status().courseId==='city'))occlusion.apply(camera);
+        const beforeRender=measuring?performance.now():0;
+        if(measuring){simMs=simEnd-began;prepMs=beforeRender-simEnd;occMs=beforeRender-beforeOcclusion;}
+        if(nativeFrame){
+          nativeFrame.render({width,height},scale,resizeWorld,()=>bloom.render(scene,camera,atlas));
+          if(!nativeFrame.enabled)resolution.disable();
+        }else renderAdaptiveFrame(renderer,{width,height},scale,resizeWorld,
           ()=>bloom.render(scene,camera,atlas),
           upscale=>motionBlur.render(camera,carModel.body,blocked?0:telemetry.speed,dt,cameraCut,upscale),
           ()=>resolution.disable());
-      } finally { occlusion.restore(); }
+      } finally {
+        occlusion.restore();
+        diagnosticRoots.forEach((root,index)=>{root.visible=previousVisibility[index];});
+      }
       gl.endFrameEXP();
+      if(measuring)renderMs=Math.max(0,performance.now()-began-simMs-prepMs);
     } else {motionBlur.reset();resolution.pause();shadowQuality.pause();adaptiveLOD.pause();postQuality.pause();}
     frameInfo.speed = telemetry.speed; frameInfo.reverse = telemetry.reverse;
     frameInfo.engineSpeed = Math.abs(telemetry.longitudinalSpeed ?? telemetry.speed);
@@ -460,12 +487,30 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     frame,
     pauseResolution(){resolution.pause();shadowQuality.pause();adaptiveLOD.pause();postQuality.pause();},
     resolutionStatus(){return {scale:resolution.scale,width:renderWidth,height:renderHeight,nativeWidth:width,nativeHeight:height,shadowMapSize:reducedGraphics?0:shadowQuality.size,lodTier:adaptiveLOD.tier,postTier:postQuality.tier};},
+    setPerformanceMode(mode: typeof diagnosticMode){
+      diagnosticMode=mode;renderer.info.autoReset=mode==='off';
+    },
+    performanceStatus(){
+      if(profiledModel!==carModel){
+        profiledModel=carModel;profiledCarTriangles=0;
+        [carModel.body,...carModel.wheels].forEach(root=>root.traverse(object=>{
+          if(object instanceof THREE.Mesh)profiledCarTriangles+=(object.geometry.index?.count??object.geometry.attributes.position.count)/3;
+        }));
+      }
+      return {calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,carTriangles:profiledCarTriangles,simMs,prepMs,renderMs,occMs,
+        width:renderWidth,height:renderHeight,nativeWidth:width,nativeHeight:height,
+        scalerEnabled:resolution.enabled,webgl2:renderer.capabilities.isWebGL2,instancing:gpuInstancing,
+        shadowSize:reducedGraphics||native?0:shadowQuality.size,lodTier:adaptiveLOD.tier,postTier:reducedGraphics?-1:native?-2:postQuality.tier};
+    },
     setReducedGraphics(reduced: boolean) {
       reducedGraphics = reduced;resolution.pause();shadowQuality.pause();adaptiveLOD.pause();postQuality.pause();
       // Only visual detail changes. Track surfaces, barriers, checkpoints,
       // pickups and all vehicle bodies remain visible and physically identical.
-      renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
-      reflections.setReduced(reduced); bloom.setReduced(reduced); motionBlur.setReduced(reduced);
+      renderer.shadowMap.enabled = !reduced&&!native; sun.castShadow = !reduced&&!native;
+      // On native, the world is drawn once. Baked lighting, material highlights,
+      // fog and a sampled-image glow replace repeated full-scene passes.
+      reflections.setReduced(reduced||native); bloom.setReduced(reduced||native); motionBlur.setReduced(reduced||native);
+      nativeFrame?.setGlow(!reduced);
       surfaceParticles.setReduced(reduced);
       decoration.visible = !reduced && !(challengeScene && challenge.status().courseId !== 'challenge');
       applyCourseWeather(challengeScene&&challenge.status().courseId==='city'?'city':!!challengeScene&&challenge.status().courseId==='stunt');
@@ -476,7 +521,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       scene.traverse(object => {
         if (object.userData.isGlow) object.visible = !reduced && object.userData.glowActive !== false;
       });
-      if (reduced && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      if ((reduced||native) && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     },
     setPreferredColor(color: string | null) { preferredColor = color; },
     clearPredictionInput() { prediction.clearPending(); },
@@ -486,7 +531,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       const oldObjects = [carModel.body, ...carModel.wheels];
       scene.remove(...oldObjects); disposeObjects(oldObjects);
       physics.dispose();
-      carModel = createVehicleModel(vehicles[id], textures); physics = createPhysics(id);
+      carModel = createVehicleModel(vehicles[id], textures,native?'mobile':'high'); physics = createPhysics(id);
       visualVehicle = id;localLocation=location;frameInfo.ghostRemaining=0;
       scene.add(carModel.body, ...carModel.wheels);
       if (location === 'trail') physics.startTrail();
@@ -534,7 +579,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       challenge = createChallengeRun(sessionBestTimes[courseId], courseId);
       physics = createPhysics(id, undefined, courseId === 'city' ? 'city' : courseId === 'stunt' ? 'stunt' : true);
       physics.reset(localCourse(courseId).spawn); frameInfo.challenge = challenge.start(id);
-      const urbanScene=courseId==='city'?createCityScene(textures,gpuInstancing):null;
+      const urbanScene=courseId==='city'?createCityScene(textures,gpuInstancing,native):null;
       challengeScene = urbanScene ?? (courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures));
       scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
       if(courseId==='stunt'){
@@ -578,7 +623,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     dispose() {
       if (disposed) return; disposed = true;
       prediction.dispose();
-      motionBlur.dispose(); bloom.dispose(); scene.remove(reflections.mesh); reflections.dispose();
+      nativeFrame?.dispose();motionBlur.dispose(); bloom.dispose(); scene.remove(reflections.mesh); reflections.dispose();
       scene.remove(surfaceParticles.points);surfaceParticles.dispose();
       refreshChallengeSectors=null;challengeOcclusion=null;disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;

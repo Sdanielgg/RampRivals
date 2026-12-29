@@ -41,7 +41,7 @@ function expandTrees(geometry:THREE.BufferGeometry,items:StaticInstance[]){
   return expanded;
 }
 
-export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,trees:Record<TreeSpecies,StaticInstance[]>,season:TreeSeason='summer'){
+export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,trees:Record<TreeSpecies,StaticInstance[]>,season:TreeSeason='summer',mobile=false){
   const switches:((position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier)=>void)[]=[];
   function prepare(mesh:THREE.Mesh,species:TreeSpecies,wood:boolean){
     const material=mesh.material as THREE.MeshStandardMaterial;
@@ -65,9 +65,9 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
       }
       continue;
     }
-    const high=createTreeGeometry(species,true,season);
+    const high=mobile?null:createTreeGeometry(species,true,season);
     const nearMeshes:THREE.InstancedMesh[]=[],farMeshes:THREE.InstancedMesh[]=[];
-    for(const [i,geometry] of [high.wood,high.leaves].entries()){
+    for(const [i,geometry] of (high?[high.wood,high.leaves]:[]).entries()){
       const mesh=createInstancedBatch(names[species][i],geometry,items,.94);
       mesh.castShadow=false;mesh.visible=false;mesh.count=0;
       mesh.userData.treeLOD='high';mesh.userData.treeCount=items.length;
@@ -105,8 +105,8 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
         const threshold=distance+(qualityChanged?0:tier[i]===2?treeLOD.hysteresis:-treeLOD.hysteresis);
         const d2=(x-position.x)**2+(z-position.z)**2;
         const far=reduced?treeLOD.reducedFar:treeLOD.far;
-        const billboardDistance=(reduced?treeLOD.reducedImpostor:treeLOD.impostor)+(tier[i]===1?treeLOD.hysteresis:-treeLOD.hysteresis);
-        const next=d2<threshold**2?2:d2<billboardDistance**2?1:d2<far**2?3:0;
+        const billboardDistance=(mobile?180:reduced?treeLOD.reducedImpostor:treeLOD.impostor)+(tier[i]===1?treeLOD.hysteresis:-treeLOD.hysteresis);
+        const next=!mobile&&d2<threshold**2?2:d2<billboardDistance**2?1:d2<far**2?3:0;
         if(next!==tier[i]){changed=true;tier[i]=next;}
         if(next===2)nearby.push(i);else if(next===1)distant.push(i);else if(next===3)billboards.push(i);
       }

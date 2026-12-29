@@ -8,15 +8,9 @@ import { vehicles,defaultVehicleId,vehicleName,type VehicleId } from '@/game/veh
 import MenuGarage, { vehiclePreviews } from '@/components/menu-garage';
 import { useGameSettings } from '@/hooks/use-game-settings';
 import { MenuUI as ui } from '@/constants/game-ui';
+import { playableCourses } from '@/game/playable-courses';
 
-const courses = {
-  garage: { name: 'Condução livre', description: 'Explora a serra sem cronómetro.' },
-  race: { name: 'Circuito', description: 'Testa o teu carro nas curvas da serra.' },
-  trail: { name: 'Todo-o-terreno', description: 'Enfrenta rampas e terrenos difíceis.' },
-  challenge: { name: 'Desafio da Serra', description: '30 checkpoints contra o relógio.' },
-  city: { name: 'Cidade Néon', description: 'Corrida urbana noturna · 3 voltas · 6 saltos e cruzamentos.' },
-  stunt: { name: 'Rota dos Cumes', description: '1,56 km por volta · 3 voltas · 6 saltos e 2 montes.' },
-};
+const courses = playableCourses;
 const subscribe = () => () => {};
 const onDevice = () => true;
 const onServer = () => false;
@@ -41,7 +35,7 @@ export default function MainMenu() {
   const auth=useAuth();
   const {settings,loaded,saved,updateSettings}=useGameSettings();
   const [car,setCar]=useState<VehicleId>(defaultVehicleId);
-  const [course,setCourse]=useState<keyof typeof courses>('race');
+  const [course,setCourse]=useState<keyof typeof courses>('stunt');
   const [panel,setPanel]=useState<keyof typeof panels|null>(null);
   const [address,setAddress]=useState(process.env.EXPO_PUBLIC_MULTIPLAYER_URL || 'https://serrarunner.onrender.com');
   const [code,setCode]=useState('');

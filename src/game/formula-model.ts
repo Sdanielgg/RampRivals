@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry,vehicleSegments } from './vehicle-detail';
 import { sharedVehiclePhysics, type VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
 
@@ -12,24 +13,25 @@ function builder(root:THREE.Group){
   function box(size:Point,p:Point,mat:THREE.Material,r=.025){
     const [w,h,d]=size,b=Math.min(r,w*.23,h*.23,d*.23);
     const shape=new THREE.Shape();shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geometry=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
+    const geometry=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:4,steps:1});
     geometry.translate(0,0,-d/2+b);return mesh(geometry,mat,p);
   }
   function rod(a:Point,b:Point,r:number,mat:THREE.Material,n=24){
     const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),v=end.clone().sub(start),mid=start.clone().lerp(end,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,v.length(),n,1),mat,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return object;
   }
   function tube(points:Point[],r:number,mat:THREE.Material,n=28,closed=false){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),n,r,12,closed),mat);
   }
   function ring(radius:number,r:number,p:Point,mat:THREE.Material,n=48){
-    return mesh(new THREE.TorusGeometry(radius,r,12,n),mat,p);
+    return mesh(new VehicleTorusGeometry(radius,r,12,n),mat,p);
   }
   function ellipse(p:Point,scale:Point,mat:THREE.Material,n=32){
-    const object=mesh(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
+    const object=mesh(new VehicleSphereGeometry(1,n,Math.max(8,n/2)),mat,p);object.scale.set(...scale);return object;
   }
   function patch(rows:number,cols:number,point:(u:number,v:number)=>Point,mat:THREE.Material,reverse=false){
+    rows=vehicleSegments(rows,4);cols=vehicleSegments(cols,3);
     const vertices:number[]=[],indices:number[]=[];
     for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
       vertices.push(...point(i/rows,j/cols));
@@ -175,7 +177,7 @@ export function addFormulaBody(body:THREE.Group,m:Materials){
   },paint);
   // Engine cover fin with actual thickness.
   const finShape=new THREE.Shape();finShape.moveTo(.76,.67);finShape.lineTo(.79,.88);finShape.lineTo(1.48,.46);finShape.lineTo(1.55,.34);finShape.closePath();
-  const finGeo=new THREE.ExtrudeGeometry(finShape,{depth:.027,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2});
+  const finGeo=new VehicleExtrudeGeometry(finShape,{depth:.027,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2});
   const fin=mesh(finGeo,paint,[.014,0,0]);fin.rotation.y=-Math.PI/2;
   for(const s of [-1,1])tube([[s*.12,.72,.92],[s*.11,.57,1.25],[s*.105,.35,1.57]],.012,white,30);
   // Separate, closed multi-element airfoil surfaces. The profiles are
@@ -234,12 +236,12 @@ export function createFormulaWheel(spec:VehicleSpec,metal:THREE.MeshStandardMate
   const yellow=new THREE.MeshStandardMaterial({name:'paint',color:'#e4c54b',metalness:.12,roughness:.63});
   // Slick racing tyres, full tread with a soft shoulder and rim markings.
   const profile=[[.64,-.91],[.78,-1],[.93,-.95],[.985,-.82],[1,-.60],[1,.60],[.985,.82],[.93,.95],[.78,1],[.64,.91],[.64,-.91]].map(([rad,x])=>new THREE.Vector2(rad*r,x*w*.5));
-  mesh(new THREE.LatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,80),rubber).rotation.z=Math.PI/2;
   for(const s of [-1,1]){
     const x=s*w*.47;
     ring(r*.88,.009,[x,0,0],yellow,72).rotation.y=Math.PI/2;
     ring(r*.62,.018,[x,0,0],metal,64).rotation.y=Math.PI/2;
-    const disc=mesh(new THREE.CylinderGeometry(r*.55,r*.55,.035,56),alloy,[s*w*.29,0,0]);disc.rotation.z=Math.PI/2;
+    const disc=mesh(new VehicleCylinderGeometry(r*.55,r*.55,.035,56),alloy,[s*w*.29,0,0]);disc.rotation.z=Math.PI/2;
     rod([s*w*.32,0,0],[s*w*.50,0,0],r*.25,metal,48);
     for(let i=0;i<10;i++){
       const a=i/10*Math.PI*2;
@@ -259,7 +261,7 @@ export function createFormulaWheel(spec:VehicleSpec,metal:THREE.MeshStandardMate
 /** One CPU-updated indexed mesh for all twenty exposed suspension rods.
  * Linked endpoints use visual wheel transforms, with no new physics. */
 export function createFormulaSuspension(body:THREE.Group,m:Materials){
-  const count=20,source=new THREE.CylinderGeometry(.023,.023,1,12,1),src=source.getAttribute('position'),sn=source.getAttribute('normal'),si=source.index!;
+  const count=20,source=new VehicleCylinderGeometry(.023,.023,1,12,1),src=source.getAttribute('position'),sn=source.getAttribute('normal'),si=source.index!;
   const stride=src.count,positions=new Float32Array(stride*count*3),normals=new Float32Array(positions.length),indices:number[]=[];
   for(let i=0;i<count;i++)for(let j=0;j<si.count;j++)indices.push(si.getX(j)+i*stride);
   const geo=new THREE.BufferGeometry();

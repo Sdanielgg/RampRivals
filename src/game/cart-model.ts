@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VehicleSphereGeometry,VehicleCylinderGeometry,VehicleLatheGeometry,VehicleTubeGeometry,VehicleTorusGeometry,VehicleExtrudeGeometry } from './vehicle-detail';
 import { displacementNoise } from './noise-displacement';
 import type { VehicleSpec } from './vehicles';
 import { batchModel } from './trail-models';
@@ -16,18 +17,18 @@ function modelBuilder(root:THREE.Group){
   function rod(a:Point,b:Point,r:number,material:THREE.Material,segments=16){
     const from=new THREE.Vector3(...a),to=new THREE.Vector3(...b),direction=to.clone().sub(from);
     const mid=from.clone().lerp(to,.5);
-    const object=mesh(new THREE.CylinderGeometry(r,r,direction.length(),segments,1),material,[mid.x,mid.y,mid.z]);
+    const object=mesh(new VehicleCylinderGeometry(r,r,direction.length(),segments,1),material,[mid.x,mid.y,mid.z]);
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
     return object;
   }
   function curve(points:Point[],r:number,material:THREE.Material,segments=32,closed=false){
-    return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),segments,r,16,closed),material);
+    return mesh(new VehicleTubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),closed,'centripetal'),segments,r,16,closed),material);
   }
   function roundedBox(size:Point,position:Point,material:THREE.Material,r=.04){
     const [w,h,d]=size,b=Math.min(r,w*.24,h*.24,d*.24);
     const shape=new THREE.Shape();
     shape.moveTo(-w/2+b,-h/2+b);shape.lineTo(w/2-b,-h/2+b);shape.lineTo(w/2-b,h/2-b);shape.lineTo(-w/2+b,h/2-b);shape.closePath();
-    const geometry=new THREE.ExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:5,steps:1,curveSegments:12});
+    const geometry=new VehicleExtrudeGeometry(shape,{depth:d-b*2,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelSegments:5,steps:1,curveSegments:12});
     geometry.translate(0,0,-d/2+b);return mesh(geometry,material,position);
   }
   function ellipsoid(position:Point,scale:Point,material:THREE.Material,plush=false,seed=1){
@@ -36,7 +37,7 @@ function modelBuilder(root:THREE.Group){
     const size=Math.max(...scale);
     const segments=plush?(size>=.23?48:32):(size>=.12?32:size>=.075?24:16);
     const rings=plush?(size>=.23?32:24):(size>=.12?24:size>=.075?16:12);
-    const geometry=new THREE.SphereGeometry(1,segments,rings),p=geometry.getAttribute('position');
+    const geometry=new VehicleSphereGeometry(1,segments,rings),p=geometry.getAttribute('position');
     // Coherent object-space displacement gives the stuffed fabric subtle
     // unevenness instead of a perfectly rigid plastic sphere.
     if(plush){
@@ -116,7 +117,7 @@ export function addCartBody(body:THREE.Group,m:Materials){
       for(const wing of [-1,1]){
         const x=side*.96+wing*.178;
         curve([[side*.96+wing*.085,.15,z],[x,.10,z],[x,-.15,z]],.032,chrome,16);
-        const hub=mesh(new THREE.CylinderGeometry(.065,.065,.028,24),chrome,[x,-.15,z]);hub.rotation.z=Math.PI/2;
+        const hub=mesh(new VehicleCylinderGeometry(.065,.065,.028,24),chrome,[x,-.15,z]);hub.rotation.z=Math.PI/2;
       }
     }
   }
@@ -145,8 +146,8 @@ export function addCartBody(body:THREE.Group,m:Materials){
     for(const [layout,lens,sign] of [[cartLampLayout.front,m.lamp,-1],[cartLampLayout.rear,m.red,1]] as const){
       const x=side*layout[0],y=layout[1],z=layout[2];
       rod([x,y-.16,z-sign*.10],[x,y,z-sign*.08],.034,chrome,20);
-      const shell=mesh(new THREE.CylinderGeometry(.125,.14,.105,40),trim,[x,y,z-sign*.032]);shell.rotation.x=Math.PI/2;
-      const ring=mesh(new THREE.TorusGeometry(.102,.015,16,40),chrome,[x,y,z+sign*.027]);
+      const shell=mesh(new VehicleCylinderGeometry(.125,.14,.105,40),trim,[x,y,z-sign*.032]);shell.rotation.x=Math.PI/2;
+      const ring=mesh(new VehicleTorusGeometry(.102,.015,16,40),chrome,[x,y,z+sign*.027]);
       ring.rotation.y=sign>0?0:Math.PI;
       ellipsoid([x,y,z+sign*.028],[.101,.101,.039],lens);
     }
@@ -199,12 +200,12 @@ export function addCartBody(body:THREE.Group,m:Materials){
 export function createCartWheel(spec:VehicleSpec,metal:THREE.MeshStandardMaterial,rubber:THREE.MeshStandardMaterial){
   const root=new THREE.Group(),{mesh,ellipsoid,rod}=modelBuilder(root),r=spec.wheelRadius,w=spec.wheelWidth;
   const profile=[[.60,-.94],[.78,-1],[.94,-.92],[1,-.60],[1,.60],[.94,.92],[.78,1],[.60,.94],[.60,-.94]].map(([rad,width])=>new THREE.Vector2(rad*r,width*w*.5));
-  mesh(new THREE.LatheGeometry(profile,64),rubber).rotation.z=Math.PI/2;
+  mesh(new VehicleLatheGeometry(profile,64),rubber).rotation.z=Math.PI/2;
   for(const side of [-1,1]){
     const x=side*w*.48;
-    const disk=mesh(new THREE.CylinderGeometry(r*.67,r*.67,.035,64),metal,[x,0,0]);disk.rotation.z=Math.PI/2;
-    const ring=mesh(new THREE.TorusGeometry(r*.62,.018,16,64),metal,[x+side*.022,0,0]);ring.rotation.y=Math.PI/2;
-    const center=mesh(new THREE.CylinderGeometry(r*.23,r*.23,.050,40),metal,[x+side*.025,0,0]);center.rotation.z=Math.PI/2;
+    const disk=mesh(new VehicleCylinderGeometry(r*.67,r*.67,.035,64),metal,[x,0,0]);disk.rotation.z=Math.PI/2;
+    const ring=mesh(new VehicleTorusGeometry(r*.62,.018,16,64),metal,[x+side*.022,0,0]);ring.rotation.y=Math.PI/2;
+    const center=mesh(new VehicleCylinderGeometry(r*.23,r*.23,.050,40),metal,[x+side*.025,0,0]);center.rotation.z=Math.PI/2;
     for(let i=0;i<8;i++){
       const a=i/8*Math.PI*2;
       ellipsoid([x+side*.035,Math.cos(a)*r*.4,Math.sin(a)*r*.4],[.012,.035,.035],rubber);
@@ -213,7 +214,7 @@ export function createCartWheel(spec:VehicleSpec,metal:THREE.MeshStandardMateria
   }
   // Moulded shallow circumferential grooves remain within the rolling radius.
   for(const x of [-w*.24,0,w*.24]){
-    const groove=mesh(new THREE.TorusGeometry(r-.012,.009,12,64),rubber,[x,0,0]);groove.rotation.y=Math.PI/2;
+    const groove=mesh(new VehicleTorusGeometry(r-.012,.009,12,64),rubber,[x,0,0]);groove.rotation.y=Math.PI/2;
   }
   batchModel(root,true);
   const size=new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());

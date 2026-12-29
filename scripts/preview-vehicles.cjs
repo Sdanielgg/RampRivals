@@ -5,7 +5,7 @@ const path = require('node:path');
 const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
-const sourceFiles = new Set(['vehicle-model', 'trail-models', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive', 'ghost-visual', 'respawn-rules', 'surface-atlas','cart-model','steam-model','ambulance-model','roadster-model','tram-model','wagon-model','bike-model','boat-model','formula-model','suv-model','spy-model','truck-model','police-model','noise-displacement']);
+const sourceFiles = new Set(['vehicle-model', 'vehicle-detail', 'trail-models', 'vehicles', 'visual-theme', 'procedural-textures', 'emissive', 'ghost-visual', 'respawn-rules', 'surface-atlas','cart-model','steam-model','ambulance-model','roadster-model','tram-model','wagon-model','bike-model','boat-model','formula-model','suv-model','spy-model','truck-model','police-model','noise-displacement']);
 const port = 4174;
 
 // Local-only studio: render the exact same procedural models used by the game.

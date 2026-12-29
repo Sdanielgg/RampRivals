@@ -7,8 +7,8 @@ export const resolutionTiming={targetFps:60,slowFrame:1/48,fastFrame:1/56,window
  * requestAnimationFrame measures GPU time. Sustained evidence and hysteresis
  * prevent a single hitch or opening menus from shrinking the picture.
  */
-export function createResolutionScaler(){
-  let level=0,disabled=false,elapsed=0,samples=0,slow=0,fast=0,settle:number=resolutionTiming.settle;
+export function createResolutionScaler(native=false){
+  let level=native?resolutionLevels.length-1:0,disabled=false,elapsed=0,samples=0,slow=0,fast=0,settle:number=resolutionTiming.settle;
   function resetTiming(){elapsed=samples=slow=fast=0;settle=resolutionTiming.settle;}
   return {
     get scale(){return resolutionLevels[level];},
@@ -17,7 +17,10 @@ export function createResolutionScaler(){
     disable(){disabled=true;level=0;resetTiming();},
     sample(interval:number){
       if(disabled)return 1;
-      if(!Number.isFinite(interval)||interval<=0||interval>resolutionTiming.maxGap){resetTiming();return resolutionLevels[level];}
+      if(!Number.isFinite(interval)||interval<=0||(!native&&interval>resolutionTiming.maxGap)){resetTiming();return resolutionLevels[level];}
+      // Native animation explicitly pauses when backgrounded; keep evidence of
+      // sustained frames slower than 5 FPS rather than resetting every time.
+      if(native)interval=Math.min(interval,1);
       if(settle>0){settle=Math.max(0,settle-interval);return resolutionLevels[level];}
       elapsed+=interval;samples++;
       if(elapsed<resolutionTiming.window)return resolutionLevels[level];

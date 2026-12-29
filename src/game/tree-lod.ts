@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { createTreeGeometry, treeSpecies, type TreeSpecies } from './tree-geometry';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
+import { createImpostorBatch } from './tree-impostor';
 
-export const treeLOD = { near: 86, reduced: 40, far: 435, reducedFar: 305, hysteresis: 9, moveThreshold: 5 } as const;
+export const treeLOD = { near: 130, reduced: 75, impostor: 300, reducedImpostor: 200, far: 435, reducedFar: 305, hysteresis: 15, moveThreshold: 5 } as const;
 const names:Record<TreeSpecies,[string,string]>={
   pine:['Troncos e ramos','Pinheiros da serra'],
   oak:['Troncos de carvalho','Carvalhos'],
@@ -78,6 +79,8 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
       mesh.castShadow=true;mesh.userData.treeLOD='low';mesh.userData.treeCount=items.length;
       prepare(mesh,species,i===0);farMeshes.push(mesh);
     }
+    const impostor=createImpostorBatch(names[species][1]+' (impostor)',species,[low.wood,low.leaves],items);
+    impostor.visible=false;impostor.count=0;group.add(impostor);
     const matrices=items.map((_,i)=>{const m=new THREE.Matrix4();farMeshes[0].getMatrixAt(i,m);return m;});
     const colors=items.map((_,i)=>{const c=new THREE.Color();farMeshes[0].getColorAt(i,c);return c;});
     const tier=new Uint8Array(items.length).fill(1);
@@ -94,17 +97,18 @@ export function createTreeLOD(group:THREE.Group,textures:ProceduralTextures,inst
     switches.push((position,reduced)=>{
       const distance=reduced?treeLOD.reduced:treeLOD.near;
       let changed=initial;initial=false;
-      const nearby:number[]=[],distant:number[]=[];
+      const nearby:number[]=[],distant:number[]=[],billboards:number[]=[];
       for(let i=0;i<items.length;i++){
         const [x,,z]=items[i].position;
         const threshold=distance+(tier[i]===2?treeLOD.hysteresis:-treeLOD.hysteresis);
         const d2=(x-position.x)**2+(z-position.z)**2;
         const far=reduced?treeLOD.reducedFar:treeLOD.far;
-        const next=d2<threshold**2?2:d2<far**2?1:0;
+        const billboardDistance=(reduced?treeLOD.reducedImpostor:treeLOD.impostor)+(tier[i]===1?treeLOD.hysteresis:-treeLOD.hysteresis);
+        const next=d2<threshold**2?2:d2<billboardDistance**2?1:d2<far**2?3:0;
         if(next!==tier[i]){changed=true;tier[i]=next;}
-        if(next===2)nearby.push(i);else if(next===1)distant.push(i);
+        if(next===2)nearby.push(i);else if(next===1)distant.push(i);else if(next===3)billboards.push(i);
       }
-      if(changed){write(nearMeshes,nearby);write(farMeshes,distant);}
+      if(changed){write(nearMeshes,nearby);write(farMeshes,distant);write([impostor],billboards);}
     });
   }
   let previous=new THREE.Vector3(Infinity,0,Infinity),lastReduced=false;

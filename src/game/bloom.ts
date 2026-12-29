@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createVolumetricLight, volumetricSettings } from './volumetric-light';
 import type { AtmosphereNoise } from './atmosphere-noise';
+import { billboardVertexShader } from './tree-impostor';
 
 export const bloomSettings = { maxSize: 512, threshold: .42, strength: .8 } as const;
 
@@ -96,7 +97,9 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
   function maskMaterial(source: THREE.Material) {
     let entry = materials.get(source);
     if (!entry) {
+      const impostor=source.userData.treeImpostor===true;
       const material = new THREE.MeshBasicMaterial({
+        map:impostor?(source as THREE.MeshBasicMaterial).map:null,alphaTest:impostor?source.alphaTest:0,
         side: source.side, depthTest: source.depthTest, depthWrite: source.depthWrite,
         polygonOffset: source.polygonOffset, polygonOffsetFactor: source.polygonOffsetFactor,
         polygonOffsetUnits: source.polygonOffsetUnits, toneMapped: false,
@@ -105,11 +108,12 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
       material.onBeforeCompile = shader => {
         shader.vertexShader = 'varying float vMaskDepth;\n' + shader.vertexShader.replace(
           '#include <project_vertex>', '#include <project_vertex>\n vMaskDepth = -mvPosition.z;');
+        if(impostor)shader.vertexShader=billboardVertexShader(shader.vertexShader);
         shader.fragmentShader = 'varying float vMaskDepth;\n' + shader.fragmentShader.replace(
           '#include <opaque_fragment>', `#include <opaque_fragment>
             gl_FragColor.a = sqrt(clamp(vMaskDepth / ${volumetricSettings.distance.toFixed(1)}, 0.0, 1.0));`);
       };
-      material.customProgramCacheKey = () => 'ramp-emission-and-depth';
+      material.customProgramCacheKey = () => impostor?'ramp-emission-depth-impostor':'ramp-emission-and-depth';
       const release = () => {
         source.removeEventListener('dispose', release);
         material.dispose(); materials.delete(source);

@@ -61,7 +61,7 @@ for(const instancing of [true,false]){
   dispose(world);
 }
 const stunt=createStuntScene(textures,true),world=stunt.group;world.visible=true;world.updateMatrixWorld(true);
-const old=allMeshes(world),dynamic=old.filter(m=>m.isInstancedMesh&&(m.userData.treeLOD==='high'||m.userData.treeLOD==='low'||m.userData.plantKind));
+const old=allMeshes(world),dynamic=old.filter(m=>m.isInstancedMesh&&(m.userData.treeLOD==='high'||m.userData.treeLOD==='low'||m.userData.treeLOD==='impostor'||m.userData.plantKind));
 const stats=sectorizeScenery(world,stuntSectorSize);assert(stats.batches>15&&stats.sectors>40);
 for(const [position,target,reduced] of [[[450,5,140],[450,5,20],false],[[850,5,-100],[850,5,60],false],[[450,4,125],[450,4,20],true]]){
   const camera=cameraAt(position,target,1550);stunt.updateLandscape(camera.position,reduced);stats.refresh();world.updateMatrixWorld(true);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { occludedSceneryLayer } from './occlusion-culling';
 import { seededRandom } from './visual-theme';
 import type { ProceduralTextures } from './procedural-textures';
 import { stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } from './stunt-surfaces';
@@ -172,6 +173,8 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
     color: '#c4d6db', textureWidth: reflectionSize.width, textureHeight: reflectionSize.height,
     clipBias: .002, multisample: 0, shader,
   });
+  // A sector hidden from the main view may still be visible in a mirror.
+  reflector.camera.layers.enable(occludedSceneryLayer);
   const material = reflector.material as THREE.ShaderMaterial;
   const waterMaps = textures?.getWaterMaps();
   material.uniforms.waterNormal.value = waterMaps?.normal ?? null;

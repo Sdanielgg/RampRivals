@@ -80,7 +80,7 @@ function splitGeometry(source:THREE.Mesh,size:number){
 /** Static placement is fixed. Dynamic LOD batches compact this same set of
  * instances; the sector's full bounds remain conservative for every subset. */
 function splitInstances(source:THREE.InstancedMesh,size:number){
-  const moving=source.userData.plantKind!==undefined||source.userData.treeLOD==='high'||source.userData.treeLOD==='low';
+  const moving=source.userData.plantKind!==undefined||source.userData.treeLOD==='high'||source.userData.treeLOD==='low'||source.userData.treeLOD==='impostor';
   const capacity=moving?source.instanceMatrix.count:source.count;
   if(capacity<8)return null;
   const matrix=new THREE.Matrix4(),color=new THREE.Color();
@@ -157,6 +157,7 @@ export function sectorizeScenery(root:THREE.Object3D,size:(mesh:THREE.Mesh)=>num
 // Deliberately exclude vehicles, collectibles, checkpoint indicators, puddle
 // reflectors, sky and other dynamic game state. Only permanent scenery is split.
 export function stuntSectorSize(mesh:THREE.Mesh){
+  if(mesh.name.startsWith('Bosques do horizonte'))return sectorSize.horizon;
   if(mesh.userData.plantKind!==undefined)return sectorSize.plants;
   if(mesh.userData.treeLOD!==undefined)return sectorSize.trees;
   if(mesh.userData.peak!==undefined)return undefined; // mountain LOD already has independent bounds

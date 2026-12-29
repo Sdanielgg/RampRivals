@@ -38,6 +38,7 @@ const fragment = `
   uniform mat4 currentToPrevious;
   uniform vec4 carBounds;
   uniform float shutterStrength;
+  uniform float gradeEnabled;
   uniform float maxOffset;
   varying vec2 vUv;
 
@@ -54,6 +55,8 @@ const fragment = `
   }
   void main() {
     vec3 original = texture2D(frameImage, vUv).rgb;
+    // Reduced graphics still use this pass to upscale, without enabling grading/blur.
+    if (gradeEnabled < 0.5) { gl_FragColor = vec4(original, 1.0); return; }
     float mask = smoothstep(0.0, 0.065, outsideCar(vUv));
     if (shutterStrength < 0.002 || mask < 0.001) {
       gl_FragColor = vec4(gradeFrame(original), 1.0);
@@ -101,7 +104,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
     uniforms: {
       frameImage: { value: null }, colorLut: { value: colorLut }, inverseProjection: { value: new THREE.Matrix4() },
       currentToPrevious: { value: currentToPrevious }, carBounds: { value: bounds },
-      shutterStrength: { value: 0 }, maxOffset: { value: motionBlurSettings.maxOffset },
+      shutterStrength: { value: 0 }, gradeEnabled: { value:1 }, maxOffset: { value: motionBlurSettings.maxOffset },
     },
     vertexShader: vertex, fragmentShader: fragment, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -125,8 +128,9 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
       width = w; height = h; validPrevious = false; releaseTexture();
     },
     reset() { validPrevious = false; },
+    canPresentScaled(w:number,h:number) { return supported && w>0 && h>0 && Math.max(w,h)<=renderer.capabilities.maxTextureSize; },
     setReduced(reduced: boolean) { enabled = !reduced; validPrevious = false; if (reduced) releaseTexture(); },
-    render(camera: THREE.Camera, body: THREE.Object3D, speed: number, dt: number, cut: boolean) {
+    render(camera: THREE.Camera, body: THREE.Object3D, speed: number, dt: number, cut: boolean, upscale=false) {
       const strength = motionBlurStrength(speed, dt);
       viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const continuous = validPrevious && !cut && dt > 0 && dt < .1
@@ -136,9 +140,9 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
       previousViewProjection.copy(viewProjection);
       previousPosition.copy(camera.position); previousRotation.copy(camera.quaternion);
       validPrevious = !cut;
-      if (!enabled || !supported || width <= 0 || height <= 0) return;
-      if (renderer.getRenderTarget() !== null || Math.max(width, height) > renderer.capabilities.maxTextureSize) return;
-      const blurStrength = continuous && strength >= .002 && projectCarBounds(body, camera, bounds, point) ? strength : 0;
+      if ((!enabled && !upscale) || !supported || width <= 0 || height <= 0) return !upscale;
+      if (renderer.getRenderTarget() !== null || Math.max(width, height) > renderer.capabilities.maxTextureSize) return !upscale;
+      const blurStrength = enabled && continuous && strength >= .002 && projectCarBounds(body, camera, bounds, point) ? strength : 0;
 
       const autoClear = renderer.autoClear;
       try {
@@ -153,16 +157,18 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
           checked = true;
           const gl = renderer.getContext();
           if (typeof gl.getError === 'function' && gl.getError() !== gl.NO_ERROR) {
-            supported = false; releaseTexture(); return;
+            supported = false; releaseTexture(); return !upscale;
           }
         }
         material.uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
         material.uniforms.shutterStrength.value = blurStrength;
+        material.uniforms.gradeEnabled.value=enabled?1:0;
         renderer.autoClear = false;
         renderer.render(screen, screenCamera);
+        return true;
       } catch {
         // Unsupported framebuffer copy: leave the completed base frame unchanged.
-        supported = false; releaseTexture();
+        supported = false; releaseTexture();return !upscale;
       } finally {
         renderer.autoClear = autoClear;
       }

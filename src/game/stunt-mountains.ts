@@ -4,6 +4,7 @@ import { stuntGroundGrid, stuntMeadowSurface } from './stunt-landscape';
 import { displacementNoise, valueNoise } from './noise-displacement';
 import { PaintedMesh, seededRandom } from './visual-theme';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
+import { createImpostorBatch } from './tree-impostor';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
 
 type Peak = [x:number,z:number,radius:number,height:number];
@@ -144,9 +145,39 @@ export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,
       geometry.dispose();terrain.add(batch.mesh(name));
     }
   }
-  distantBatch('Bosques do horizonte',treeGeometry,trees);
+  let updateForest:((position:THREE.Vector3,reduced:boolean)=>void)|undefined;
+  if(instanced&&trees.length){
+    const near=createInstancedBatch('Bosques do horizonte',treeGeometry,trees,.97);
+    near.material.vertexColors=true;near.receiveShadow=false;near.userData.treeLOD='low';terrain.add(near);
+    const far=createImpostorBatch('Bosques do horizonte (impostor)','horizon-pine',[treeGeometry],trees);
+    far.count=0;far.visible=false;terrain.add(far);
+    const matrices=trees.map((_,i)=>{const m=new THREE.Matrix4();near.getMatrixAt(i,m);return m;});
+    const colors=trees.map((_,i)=>{const c=new THREE.Color();near.getColorAt(i,c);return c;});
+    const tier=new Uint8Array(trees.length).fill(1);
+    const previous=new THREE.Vector3(Infinity,0,Infinity);let lastReduced=false,initial=true;
+    function write(mesh:THREE.InstancedMesh,indices:number[]){
+      mesh.count=indices.length;mesh.visible=indices.length>0;
+      indices.forEach((source,i)=>{mesh.setMatrixAt(i,matrices[source]);mesh.setColorAt(i,colors[source]);});
+      mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+      if(indices.length){mesh.computeBoundingBox();mesh.computeBoundingSphere();}
+    }
+    updateForest=(position,reduced)=>{
+      if(lastReduced===reduced&&previous.distanceToSquared(position)<36)return;
+      previous.copy(position);lastReduced=reduced;
+      let changed=initial;initial=false;const closeTrees:number[]=[],distantTrees:number[]=[];
+      for(let i=0;i<trees.length;i++){
+        const [x,,z]=trees[i].position;
+        const distance=(reduced?220:320)+(tier[i]===1?16:-16);
+        const next=(x-position.x)**2+(z-position.z)**2<distance**2?1:0;
+        if(tier[i]!==next){changed=true;tier[i]=next;}
+        (next?closeTrees:distantTrees).push(i);
+      }
+      if(changed){write(near,closeTrees);write(far,distantTrees);}
+    };
+  }else distantBatch('Bosques do horizonte',treeGeometry,trees);
   distantBatch('Rochedos distantes',new THREE.IcosahedronGeometry(1,0),rocks);
   return {mountains:close,update(position:THREE.Vector3,reduced:boolean){
+    updateForest?.(position,reduced);
     for(const entry of entries){
       const [x,z,r]=entry.peak;
       const distance=Math.hypot(position.x-x,position.z-z)-r;

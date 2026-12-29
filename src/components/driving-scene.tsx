@@ -333,7 +333,8 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
       const controls = emptyControls();
       const frame = (time: number) => {
         try {
-          const dt = previous ? Math.min((time - previous) / 1000, 0.05) : 1 / 60; previous = time;
+          const frameInterval=previous?(time-previous)/1000:1/60;
+          const dt=Math.min(frameInterval,.05);previous=time;
           if (routeActive.current && running.current && focused.current && (onlineState.current.room || (!garageVisible.current && !onlineMenuVisible.current && !challengeMenuVisible.current))) {
             controlKeys.forEach(key => { controls[key] = false; });
             if (!toolsVisible.current && !garageVisible.current && !onlineMenuVisible.current && !challengeMenuVisible.current) {
@@ -343,7 +344,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
             const pulse = hornPulse.current;
             network.current?.setHorn(pulse?.active ?? false, pulse?.tone ?? 'auto');
             const draw = !toolsVisible.current && !garageVisible.current && !onlineMenuVisible.current && !challengeMenuVisible.current;
-            const info = world.frame(dt, controls, gearingRef.current, draw);
+            const info = world.frame(dt, controls, gearingRef.current, draw,frameInterval);
             network.current?.enqueueInputs(info.networkInputs);
             // Mixers tick independently. Rebuilding voice lists at 20 Hz is
             // enough for horns; it need not allocate arrays every render frame.
@@ -372,7 +373,7 @@ export default function DrivingScene({ initialCar = 'jeep', course = 'garage', c
                   accelerating: info.throttle, braking: controls.brake && !info.throttle, distance: 0, own: true, gear: info.gear, shiftGain: info.shiftGain }, ...remote],
               });
             }
-          }
+          } else world.pauseResolution();
           animation.current = requestAnimationFrame(frame);
         } catch (cause) { silenceSound(); setError(cause instanceof Error ? cause.message : 'Erro ao desenhar a cena.'); }
       };

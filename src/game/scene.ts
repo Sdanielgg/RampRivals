@@ -31,8 +31,11 @@ import { applyBakedLighting, collectStaticCasters, createBakedLighting, markBake
 import { createPlanarReflection } from './planar-reflection';
 import { supportsGPUInstancing } from './gpu-instancing';
 import { sectorizeScenery, sectorSize, stuntSectorSize } from './spatial-culling';
+import { collectOcclusionCandidates,createOcclusionCulling,terrainOccluders,stuntOccluders } from './occlusion-culling';
+import { mountainDetail } from './noise-displacement';
 import { createBloom } from './bloom';
 import { createMotionBlur } from './motion-blur';
+import { createResolutionScaler,renderAdaptiveFrame } from './dynamic-resolution';
 
 const sessionBestTimes: Record<LocalCourseId, Partial<Record<VehicleId, number>>> = {challenge:{},stunt:{}};
 
@@ -91,10 +94,13 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const generatedLandscape = createLandscape(worldBoundary + 10, textures, gpuInstancing);
   const groundRoot=new THREE.Group();groundRoot.add(generatedLandscape.ground);markBakedReceiver(generatedLandscape.ground);
   const landscape={ground:groundRoot,scenery:generatedLandscape.scenery};
+  const baseMountains=landscape.scenery.getObjectByName('Serra facetada') as THREE.Mesh;
+  const baseOccluders=terrainOccluders(baseMountains,landscape.scenery,8,mountainDetail.sectors*(2*mountainDetail.rings-1)*3);
   sectorizeScenery(landscape.ground,()=>sectorSize.ground);
   sectorizeScenery(landscape.scenery,()=>sectorSize.landscape);
   sectorizeScenery(raceTrack,()=>sectorSize.track);
   let refreshChallengeSectors:(()=>void)|null=null;
+  let challengeOcclusion:ReturnType<typeof createOcclusionCulling>|null=null;
   scene.add(landscape.ground, landscape.scenery);
   grid.position.y = 0.014;
   (grid.material as THREE.Material).transparent = true;
@@ -128,6 +134,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   const terrainMesh = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
   textureMesh(terrainMesh, textures, 'dirt', 3.6, 'ground');
   terrainMesh.castShadow = true; terrainMesh.receiveShadow = true; scene.add(terrainMesh);
+  baseOccluders.push(...terrainOccluders(terrainMesh,terrainMesh,8));
+  const baseOcclusion=createOcclusionCulling(baseOccluders,collectOcclusionCandidates(landscape.scenery));
   // The main two landscape batches remain visible in reduced mode, so their baked shadows still make sense.
   const forestCasters: THREE.Mesh[] = [];
   for (const name of ['Pinheiros low-poly', 'Serra facetada']) {
@@ -181,6 +189,14 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   let snapCamera = true;
   let width = gl.drawingBufferWidth;
   let height = gl.drawingBufferHeight;
+  const resolution=createResolutionScaler();
+  let renderWidth=width,renderHeight=height;
+  function resizeWorld(size:{width:number;height:number}){
+    if(renderWidth===size.width&&renderHeight===size.height)return;
+    renderWidth=size.width;renderHeight=size.height;
+    bloom.resize(renderWidth,renderHeight);motionBlur.resize(renderWidth,renderHeight);
+    surfaceParticles.setViewport(renderHeight,camera.fov);
+  }
   let disposed = false;
   const blockedControls = emptyControls();
   const noInputs: InputCommand[] = [];
@@ -221,7 +237,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   function releaseChallenge() {
     surfaceParticles.clear();
     if (!challengeScene) return;
-    scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;refreshChallengeSectors=null;
+    scene.remove(challengeScene.group); disposeObjects([challengeScene.group]); challengeScene = null;refreshChallengeSectors=null;challengeOcclusion=null;
     applyCourseWeather(false);
     landscape.ground.visible = landscape.scenery.visible = raceTrack.visible = pad.visible = terrainMesh.visible = true;
     decoration.visible = !reducedGraphics;
@@ -301,7 +317,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     }
     return onlineTelemetry;
   }
-  function frame(dt: number, controls: Controls, gearing: Gearing = 'high', draw = true) {
+  function frame(dt: number, controls: Controls, gearing: Gearing = 'high', draw = true, frameInterval=dt) {
     const networkInputs: InputCommand[] = onlineSession ? prediction.advance(dt, controls, gearing) : noInputs;
     if (!onlineSession) jeep.setColor(preferredColor ?? vehicles[visualVehicle].color);
     const run = frameInfo.challenge;
@@ -327,8 +343,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
     if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
       renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
-      bloom.resize(width, height); motionBlur.resize(width, height);
-      surfaceParticles.setViewport(height,camera.fov);
+      resolution.pause();resizeWorld({width,height});
     }
     const portrait = width < height;
     const tunnelCamera = cameraMode !== 2 && challengeScene !== null && challenge.status().courseId === 'challenge' && challengeInTunnel(jeep.body.position.x, jeep.body.position.z);
@@ -369,11 +384,20 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       if (challengeScene && 'updateLandscape' in challengeScene) challengeScene.updateLandscape(camera.position,reducedGraphics);
       refreshChallengeSectors?.();
       atmosphere.advance(dt);
-      reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt); bloom.render(scene, camera,
-        challengeScene ? (challenge.status().courseId === 'stunt' ? stuntLighting?.occlusion : challengeLighting?.occlusion) ?? baseLighting.occlusion : baseLighting.occlusion);
-      motionBlur.render(camera, jeep.body, blocked ? 0 : telemetry.speed, dt, cameraCut);
+      reflections.update(jeep.body.position, !!challengeScene && challenge.status().courseId === 'stunt', dt);
+      const occlusion=challengeOcclusion??baseOcclusion;
+      if(!motionBlur.canPresentScaled(width,height))resolution.disable();
+      const scale=resolution.sample(frameInterval);
+      const atlas=challengeScene?(challenge.status().courseId==='stunt'?stuntLighting?.occlusion:challengeLighting?.occlusion)??baseLighting.occlusion:baseLighting.occlusion;
+      try {
+        occlusion.apply(camera);
+        renderAdaptiveFrame(renderer,{width,height},scale,resizeWorld,
+          ()=>bloom.render(scene,camera,atlas),
+          upscale=>motionBlur.render(camera,jeep.body,blocked?0:telemetry.speed,dt,cameraCut,upscale),
+          ()=>resolution.disable());
+      } finally { occlusion.restore(); }
       gl.endFrameEXP();
-    } else motionBlur.reset();
+    } else {motionBlur.reset();resolution.pause();}
     frameInfo.speed = telemetry.speed; frameInfo.reverse = telemetry.reverse;
     frameInfo.engineSpeed = Math.abs(telemetry.longitudinalSpeed ?? telemetry.speed);
     frameInfo.gear = telemetry.gear; frameInfo.shiftGain = telemetry.shiftGain;
@@ -383,8 +407,10 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   }
   return {
     frame,
+    pauseResolution(){resolution.pause();},
+    resolutionStatus(){return {scale:resolution.scale,width:renderWidth,height:renderHeight,nativeWidth:width,nativeHeight:height};},
     setReducedGraphics(reduced: boolean) {
-      reducedGraphics = reduced;
+      reducedGraphics = reduced;resolution.pause();
       // Only visual detail changes. Track surfaces, barriers, checkpoints,
       // pickups and all vehicle bodies remain visible and physically identical.
       renderer.shadowMap.enabled = !reduced; sun.castShadow = !reduced;
@@ -465,7 +491,11 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       physics.reset(localCourse(courseId).spawn); frameInfo.challenge = challenge.start(id);
       challengeScene = courseId === 'stunt' ? createStuntScene(textures, gpuInstancing) : createChallengeScene(textures);
       scene.add(challengeScene.group); challengeScene.group.visible = true; challengeScene.update(0);
-      if(courseId==='stunt')refreshChallengeSectors=sectorizeScenery(challengeScene.group,stuntSectorSize).refresh;
+      if(courseId==='stunt'){
+        const occluders=stuntOccluders(challengeScene.group);
+        refreshChallengeSectors=sectorizeScenery(challengeScene.group,stuntSectorSize).refresh;
+        challengeOcclusion=createOcclusionCulling(occluders,collectOcclusionCandidates(challengeScene.group));
+      }
       applyCourseWeather(courseId==='stunt');
       const courseCasters = collectStaticCasters(challengeScene.group);
       const lighting = courseId === 'stunt'
@@ -499,7 +529,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
       prediction.dispose();
       motionBlur.dispose(); bloom.dispose(); scene.remove(reflections.mesh); reflections.dispose();
       scene.remove(surfaceParticles.points);surfaceParticles.dispose();
-      refreshChallengeSectors=null;disposeObjects([scene], circuitMarkers?.materials);
+      refreshChallengeSectors=null;challengeOcclusion=null;disposeObjects([scene], circuitMarkers?.materials);
       sun.shadow.map?.dispose(); sun.shadow.map = null;
       remoteModels.clear(); snapshots.length = 0;
       baseLighting.dispose(); challengeLighting?.dispose(); stuntLighting?.dispose();

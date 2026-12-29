@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),Module=require('node:modul
 const file=path.resolve(__dirname,'../src/game/frame-profiler.ts'),mod=new Module(file,module);
 mod._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,file);
 const {createFrameProfiler}=mod.exports;
-const stats={calls:300,triangles:600000,carTriangles:175000,width:800,height:450,nativeWidth:1600,nativeHeight:900,scalerEnabled:false,webgl2:false,instancing:true,shadowSize:512,lodTier:1,postTier:1,simMs:5,prepMs:10,renderMs:15,occMs:2};
+const stats={calls:300,triangles:600000,carTriangles:175000,width:800,height:450,nativeWidth:1600,nativeHeight:900,scalerEnabled:false,webgl2:false,instancing:true,shadowSize:512,lodTier:1,postTier:1,simMs:5,prepMs:10,renderMs:15,occMs:2,fov:66};
 const profile=createFrameProfiler();
 let report;
 for(let i=0;i<36;i++){const value=profile.sample(100,30,stats);if(value)report=value;}

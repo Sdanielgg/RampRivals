@@ -3,7 +3,7 @@ export type PerformanceMode='off'|'baseline'|'no-car'|'scale60';
 type RenderStats={
   calls:number;triangles:number;carTriangles:number;width:number;height:number;nativeWidth:number;nativeHeight:number;
   scalerEnabled:boolean;webgl2:boolean;instancing:boolean;shadowSize:number;lodTier:number;postTier:number;
-  simMs:number;prepMs:number;renderMs:number;occMs:number;
+  simMs:number;prepMs:number;renderMs:number;occMs:number;fov:number;
 };
 
 export type FrameReport=RenderStats&{fps:number;p95:number;cpuMs:number;frames:number};

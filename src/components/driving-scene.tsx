@@ -426,7 +426,7 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
               <Text style={styles.performanceText}>Modelo: {Math.round(frameReport.carTriangles/1000)}k tris</Text>
               <Text style={styles.performanceText}>{frameReport.width}×{frameReport.height} / {frameReport.nativeWidth}×{frameReport.nativeHeight}</Text>
               <Text style={styles.performanceText}>DRS {frameReport.scalerEnabled?'ON':'OFF'} · GL{frameReport.webgl2?'2':'1'} · inst {frameReport.instancing?'ON':'OFF'}</Text>
-              <Text style={styles.performanceText}>Sombra {frameReport.shadowSize} · LOD {frameReport.lodTier} · pós {frameReport.postTier===-2?'Leve':frameReport.postTier<0?'OFF':frameReport.postTier}</Text>
+              <Text style={styles.performanceText}>Sombra {frameReport.shadowSize} · LOD {frameReport.lodTier} · pós {frameReport.postTier===-2?'Leve':frameReport.postTier<0?'OFF':frameReport.postTier} · FOV {frameReport.fov.toFixed(0)}°</Text>
             </>:<Text style={styles.performanceText}>A medir...</Text>}
           </View>}
           <CompetitionHud online={online} compact={compact} />

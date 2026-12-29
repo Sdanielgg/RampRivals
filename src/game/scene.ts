@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createVehicleModel } from './vehicle-model';
 import { Controls, createPhysics, emptyControls, worldBoundary, type Gearing } from './physics';
 import { createOrbitCamera, smoothCameraYaw } from './orbit-camera';
+import { createSpeedFov,speedFov } from './speed-fov';
 import { terrainHeightAt, terrainHeights, trail } from './terrain';
 import { vehicles,defaultVehicleId,sharedVehiclePhysics,type VehicleId } from './vehicles';
 import { fitWheelToTerrain } from './wheel-terrain';
@@ -85,7 +86,8 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
   let economyScene: ReturnType<typeof createEconomyScene> | null = null;
   // Exponential-squared haze adds depth without obscuring the road near the car.
   const fog = new THREE.FogExp2(RallyLook.sky, graphicQuality.normalFogDensity); scene.fog = fog;
-  const camera = new THREE.PerspectiveCamera(54, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
+  const camera = new THREE.PerspectiveCamera(speedFov.base, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, graphicQuality.normalFar);
+  const dynamicFov=createSpeedFov();
   surfaceParticles.setViewport(gl.drawingBufferHeight,camera.fov);
   const hemisphere=new THREE.HemisphereLight('#eaf6ff', '#63785c', 1.8);scene.add(hemisphere);
   const sun = new THREE.DirectionalLight('#fff0cb', 3.2);
@@ -423,7 +425,15 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
         + THREE.MathUtils.clamp(telemetry.speed / 55, 0, 1.2);
       target.addScaledVector(cameraForward, lookAhead);
     }
-    camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2; snapCamera = false;
+    camera.lookAt(target); const cameraCut = snapCamera || cameraMode === 2;
+    // Use horizontal motion, not the accelerator button alone or the
+    // vertical speed of a flip/fall. Free orbit and tunnels keep a fixed lens.
+    const speedKmh=blocked?0:onlineSession?telemetry.speed:Math.hypot(physics.chassis.velocity.x,physics.chassis.velocity.z)*3.6;
+    const newFov=dynamicFov.update(speedKmh,dt,!blocked&&!telemetry.reverse&&!!telemetry.throttle,cameraCut,cameraMode!==2&&!tunnelCamera);
+    if(Math.abs(newFov-camera.fov)>.025){
+      camera.fov=newFov;camera.updateProjectionMatrix();surfaceParticles.setViewport(renderHeight,camera.fov);
+    }
+    snapCamera = false;
     sun.position.copy(target).add(sunOffset); sun.target.position.copy(target);
     if (draw) {
       if(nativeFrame ? !nativeFrame.enabled : !motionBlur.canPresentScaled(width,height))resolution.disable();
@@ -497,7 +507,7 @@ export function createScene(gl: ExpoWebGLRenderingContext, initialVehicle: Vehic
           if(object instanceof THREE.Mesh)profiledCarTriangles+=(object.geometry.index?.count??object.geometry.attributes.position.count)/3;
         }));
       }
-      return {calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,carTriangles:profiledCarTriangles,simMs,prepMs,renderMs,occMs,
+      return {calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,carTriangles:profiledCarTriangles,simMs,prepMs,renderMs,occMs,fov:camera.fov,
         width:renderWidth,height:renderHeight,nativeWidth:width,nativeHeight:height,
         scalerEnabled:resolution.enabled,webgl2:renderer.capabilities.isWebGL2,instancing:gpuInstancing,
         shadowSize:reducedGraphics||native?0:shadowQuality.size,lodTier:adaptiveLOD.tier,postTier:reducedGraphics?-1:native?-2:postQuality.tier};

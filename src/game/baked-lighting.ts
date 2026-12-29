@@ -189,7 +189,9 @@ export function applyBakedLighting(root: THREE.Object3D, baked: BakedLighting) {
       // leaving real-time vehicle shadow maps and emissive materials intact.
       if (!material.userData.bakedLighting) {
         material.userData.bakedLighting = true;
-        material.onBeforeCompile = shader => {
+        const previous=material.onBeforeCompile,previousKey=material.customProgramCacheKey();
+        material.onBeforeCompile = function(shader,renderer) {
+          previous.call(this,shader,renderer);
           shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
 #include <aomap_fragment>
 #ifdef USE_AOMAP
@@ -199,7 +201,7 @@ export function applyBakedLighting(root: THREE.Object3D, baked: BakedLighting) {
 #endif
 `);
         };
-        material.customProgramCacheKey = () => 'ramp-baked-sun-r162';
+        material.customProgramCacheKey = () => previousKey+'|ramp-baked-sun-r162';
       }
       material.needsUpdate = true;
     }

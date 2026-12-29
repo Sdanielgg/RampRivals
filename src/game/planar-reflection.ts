@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { occludedSceneryLayer } from './occlusion-culling';
+import { postProfiles, type PostProcessingTier } from './adaptive-post-processing';
 import { seededRandom } from './visual-theme';
 import type { ProceduralTextures } from './procedural-textures';
 import { stuntPuddles, puddleCenter, puddleEdge, puddleSides, stuntWaterLevel } from './stunt-surfaces';
@@ -241,6 +242,11 @@ export function createPlanarReflection(textures?: ProceduralTextures) {
         material.uniforms.waterOffset.value.copy(offset);
       }
       near=reflectionNear(position.x,position.z,stunt);updateVisibility();
+    },
+    setQuality(tier:PostProcessingTier){
+      const p=postProfiles[tier];
+      if(target.width===p.reflectionWidth&&target.height===p.reflectionHeight)return;
+      target.setSize(p.reflectionWidth,p.reflectionHeight);checked=false;lastRender=-Infinity;
     },
     setReduced(reduced: boolean) { enabled = !reduced; lastRender = -Infinity; updateVisibility(); },
     dispose() { reflector.dispose(); geometry.dispose(); puddleGeometry.dispose(); },

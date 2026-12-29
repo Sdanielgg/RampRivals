@@ -3,11 +3,12 @@ import { bakeBounds, bakedCasterHeight, type BakeBounds } from './baked-lighting
 import { sunOffset } from './visual-theme';
 import type { AtmosphereNoise } from './atmosphere-noise';
 import { ambientOcclusionShader } from './ambient-occlusion';
+import { postProfiles, type PostProcessingTier } from './adaptive-post-processing';
 
 export const volumetricSettings = { maxSize: 384, distance: 96, steps: 28, strength: .26 } as const;
 
-export function volumetricSize(width: number, height: number) {
-  const scale = Math.min(1, volumetricSettings.maxSize / Math.max(1, width, height));
+export function volumetricSize(width: number, height: number,tier:PostProcessingTier=0) {
+  const scale = Math.min(1, postProfiles[tier].volumeMax / Math.max(1, width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
@@ -26,6 +27,7 @@ const scattering = `
   uniform sampler2D sunAtlas;
   uniform sampler2D noiseMap;
   uniform float mistScale;
+  uniform int raySteps;
   uniform vec2 wind;
   uniform mat4 inverseProjection;
   uniform mat4 cameraWorld;
@@ -62,8 +64,9 @@ const scattering = `
     float transmittance = 1.0;
     // Smaller steps nearby retain the shape of the tree and gantry light shafts.
     for (int i = 0; i < steps; i++) {
-      float a = float(i) / float(steps);
-      float b = float(i + 1) / float(steps);
+      if (i >= raySteps) break;
+      float a = float(i) / float(raySteps);
+      float b = float(i + 1) / float(raySteps);
       float from = a * a * end;
       float to = b * b * end;
       vec3 p = origin + rayWorld * ((from + to) * 0.5);
@@ -106,7 +109,7 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
       inverseProjection: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() },
       atlasBounds: { value: new THREE.Vector4(bakeBounds.minX, bakeBounds.minZ,
         bakeBounds.maxX - bakeBounds.minX, bakeBounds.maxZ - bakeBounds.minZ) },
-      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},
+      lightDirection: { value: new THREE.Vector3(...sunOffset).normalize() }, mistScale:{value:1},raySteps:{value:volumetricSettings.steps},
     },
     vertexShader: vertex, fragmentShader: scattering, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -122,12 +125,14 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
   const screen = new THREE.Scene(); screen.add(quad);
   const screenCamera = new THREE.Camera();
   let checked = false; let supported = true; let ready = false;
+  let tier:PostProcessingTier=0;
   return {
+    setQuality(next:PostProcessingTier){tier=next;march.uniforms.raySteps.value=postProfiles[tier].raySteps;},
     setMistScale(scale:number){march.uniforms.mistScale.value=THREE.MathUtils.clamp(scale,0,1.5);},
     prepare(mask: THREE.WebGLRenderTarget, camera: THREE.Camera, atlas: THREE.Texture) {
       ready = false;
       if (!supported) return;
-      const size = volumetricSize(mask.width, mask.height);
+      const size = volumetricSize(mask.width, mask.height,tier);
       if (buffer.width !== size.width || buffer.height !== size.height) {
         buffer.setSize(size.width, size.height); checked = false;
       }

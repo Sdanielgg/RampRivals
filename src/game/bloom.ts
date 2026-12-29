@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { createVolumetricLight, volumetricSettings } from './volumetric-light';
 import type { AtmosphereNoise } from './atmosphere-noise';
 import { billboardVertexShader } from './tree-impostor';
+import { postProfiles, type PostProcessingTier } from './adaptive-post-processing';
 
 export const bloomSettings = { maxSize: 512, threshold: .42, strength: .8 } as const;
 
-export function bloomSize(width: number, height: number) {
-  const scale = Math.min(.5, bloomSettings.maxSize / Math.max(1, width, height));
+export function bloomSize(width: number, height: number, tier:PostProcessingTier=0) {
+  const scale = Math.min(.5 * postProfiles[tier].maskMax / bloomSettings.maxSize, postProfiles[tier].maskMax / Math.max(1, width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
@@ -93,6 +94,8 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
   let enabled = true;
   let supported = typeof renderer.getContext === 'function';
   let checked = false;
+  let tier:PostProcessingTier=0;
+  let blurBase={width:1,height:1};
 
   function maskMaterial(source: THREE.Material) {
     let entry = materials.get(source);
@@ -127,7 +130,8 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
   }
 
   function resize(width: number, height: number) {
-    const size = bloomSize(width, height);
+    blurBase=bloomSize(width,height);
+    const size = bloomSize(width, height,tier);
     if (mask.width === size.width && mask.height === size.height) return;
     mask.setSize(size.width, size.height); scratch.setSize(size.width, size.height);
     checked = false;
@@ -185,10 +189,10 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
       if (atlas) volume.prepare(mask, camera, atlas);
       quad.material = blur;
       blur.uniforms.image.value = mask.texture;
-      blur.uniforms.stepSize.value.set(1 / mask.width, 0);
+      blur.uniforms.stepSize.value.set(1 / blurBase.width, 0);
       renderer.setRenderTarget(scratch); renderer.render(screen, screenCamera);
       blur.uniforms.image.value = scratch.texture;
-      blur.uniforms.stepSize.value.set(0, 1 / mask.height);
+      blur.uniforms.stepSize.value.set(0, 1 / blurBase.height);
       renderer.setRenderTarget(mask); renderer.render(screen, screenCamera);
       return true;
     } catch {
@@ -208,6 +212,7 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
 
   return {
     resize,
+    setQuality(next:PostProcessingTier){tier=next;volume.setQuality(next);},
     setReduced(reduced: boolean) { enabled = !reduced; },
     setMistScale(scale:number){volume.setMistScale(scale);},
     render(scene: THREE.Scene, camera: THREE.Camera, atlas?: THREE.Texture) {

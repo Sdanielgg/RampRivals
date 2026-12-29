@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindSurfaceAtlas, createSurfaceAtlas, packSurfaceAtlas, type SurfaceAtlas } from './surface-atlas';
 
 /** Small, seamless material maps generated once in memory from a fixed seed. */
 export const textureKinds = ['asphalt', 'dirt', 'grass', 'stone', 'concrete', 'paint', 'metal', 'rubber', 'foliage'] as const;
@@ -229,7 +230,10 @@ function createWaterMaps() {
 }
 
 
-export function createProceduralTextures() {
+// CPU atlas pixels are deterministic and reused across scenes; GPU ownership stays local.
+let packedSurfacePixels:ReturnType<typeof packSurfaceAtlas>|undefined;
+export function createProceduralTextures(usePackedAtlas=false) {
+  let atlas:SurfaceAtlas|undefined;
   const cache = new Map<TextureKind, THREE.DataTexture>();
   const roughnessCache = new Map<TextureKind, THREE.DataTexture>();
   const normalCache = new Map<TextureKind, THREE.DataTexture>();
@@ -237,6 +241,14 @@ export function createProceduralTextures() {
   let water: ReturnType<typeof createWaterMaps> | undefined;
   let enableGlow = true;
   return {
+    getSurfaceAtlas(){
+      if(!usePackedAtlas)return undefined;
+      if(!atlas){
+        packedSurfacePixels??=packSurfaceAtlas(textureKinds.map(kind=>({color:texturePixels(kind),roughness:roughnessPixels(kind),normal:normalPixels(kind)})));
+        atlas=createSurfaceAtlas(packedSurfacePixels);
+      }
+      return atlas;
+    },
     getWaterMaps() { return water ??= createWaterMaps(); },
     getGlow() {
       if (!glow) {
@@ -306,6 +318,7 @@ export function createProceduralTextures() {
       return texture;
     },
     dispose() {
+      atlas?.dispose();atlas=undefined;
       normalCache.forEach(texture => texture.dispose()); normalCache.clear();
       roughnessCache.forEach(texture => texture.dispose()); roughnessCache.clear();
       cache.forEach(texture => texture.dispose());
@@ -344,9 +357,13 @@ export function projectUV(geometry: THREE.BufferGeometry, tileSize: number, proj
 }
 
 export function applySurfaceMaps(material: THREE.MeshStandardMaterial, textures: ProceduralTextures, kind: TextureKind) {
-  material.map = textures.get(kind);
-  material.roughnessMap = textures.getRoughness(kind);
-  material.normalMap = textures.getNormal(kind);
+  const atlas=textures.getSurfaceAtlas();
+  if(atlas)bindSurfaceAtlas(material,atlas,textureKinds.indexOf(kind));
+  else {
+    material.map = textures.get(kind);
+    material.roughnessMap = textures.getRoughness(kind);
+    material.normalMap = textures.getNormal(kind);
+  }
   material.normalMapType = THREE.TangentSpaceNormalMap;
   material.needsUpdate = true;
 }

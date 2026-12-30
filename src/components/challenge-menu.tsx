@@ -1,5 +1,7 @@
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import RaceLoadingScreen from './race-loading-screen';
+import { playableCourses } from '@/game/playable-courses';
 import { MenuUI as ui } from '@/constants/game-ui';
 import { formatRaceTime } from '@/game/challenge-run';
 import type { PlayableCourseId } from '@/game/playable-courses';
@@ -11,12 +13,12 @@ import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
 import { vehiclePreviews } from './menu-garage';
 
 type Props = {
-  visible: boolean; loading?:boolean; loadingStage?:string; preloadHint?:string; courseId?: PlayableCourseId; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
+  visible: boolean; loading?:boolean; loadingStage?:string; loadingProgress?:number; preloadHint?:string; courseId?: PlayableCourseId; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
   onSelect: (id: VehicleId) => void; onStart: (id: VehicleId) => void; onClose: () => void;
 };
-export default function ChallengeMenu({ visible, loading=false, loadingStage, preloadHint, courseId = 'stunt', selected, bestByVehicle, onSelect, onStart, onClose }: Props) {
+export default function ChallengeMenu({ visible, loading=false, loadingStage, loadingProgress=0, preloadHint, courseId = 'stunt', selected, bestByVehicle, onSelect, onStart, onClose }: Props) {
   return <Modal visible={visible} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={onClose}>
-    <SafeAreaView style={styles.backdrop}><View style={styles.panel}>
+    {loading?<RaceLoadingScreen courseName={playableCourses[courseId].name} stage={loadingStage??'A carregar a pista'} progress={loadingProgress} onCancel={onClose} cancelLabel="Cancelar"/>:<SafeAreaView style={styles.backdrop}><View style={styles.panel}>
       <View style={styles.header}><View style={styles.heading}>
         <Text style={styles.eyebrow}>{courseId==='moon'?'CIRCUITO LUNAR / A SOLO':courseId==='valley'?'VALE DOURADO / A SOLO':courseId === 'city' ? 'CIDADE NÉON / A SOLO' : 'ROTA DOS CUMES / A SOLO'}</Text><Text accessibilityRole="header" style={styles.title}>Escolhe o teu carro.</Text>
         <Text style={styles.description}>{courseId==='moon'? `${(moonLength/1000).toFixed(2)} km · ${moonCourse.laps} voltas · ${moonGates.length} checkpoints por volta`:courseId==='valley'? `${(valleyLength/1000).toFixed(2)} km · ${valleyCourse.laps} voltas · ${valleyGates.length} checkpoints por volta`:courseId === 'city' ? `${(cityLength/1000).toFixed(2)} km · ${cityCourse.laps} voltas · ${cityGates.length} checkpoints por volta` : `${(stuntLength/1000).toFixed(2)} km · ${stuntCourse.laps} voltas · ${stuntGates.length} checkpoints por volta`}</Text>
@@ -36,7 +38,7 @@ export default function ChallengeMenu({ visible, loading=false, loadingStage, pr
       </ScrollView>
       {!loading&&!!preloadHint&&<Text style={styles.description} accessibilityLiveRegion="polite">{preloadHint}</Text>}
       <Pressable accessibilityRole="button" disabled={loading} onPress={() => onStart(selected)} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>{loading?(loadingStage??'A carregar a pista'):`Iniciar com ${vehicles[selected].name}`}</Text></Pressable>
-    </View></SafeAreaView>
+    </View></SafeAreaView>}
   </Modal>;
 }
 const styles = StyleSheet.create({

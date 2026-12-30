@@ -59,6 +59,7 @@
     "test:texture-bake": "node scripts/bake-textures.cjs --check",
     "test:asset-compression": "node scripts/check-asset-compression.cjs",
     "test:preload": "node scripts/check-race-preload.cjs",
+    "test:loading-progress": "node scripts/check-loading-progress.cjs",
     "build": "npm run typecheck && npm run server:build && npm run web:build",
     "web:build": "expo export --platform web",
     "audio:generate": "node scripts/generate-engine-audio.cjs",

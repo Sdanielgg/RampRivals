@@ -8,6 +8,8 @@ import { GameUI as ui } from '@/constants/game-ui';
 import { Controls, controlKeys, emptyControls, type Gearing } from '@/game/physics';
 import { createScene, createSceneAsync } from '@/game/scene';
 import { LoadingCancelled } from '@/game/loading-steps';
+import { advanceLoadingProgress,loadingMilestones,type LoadingPhase } from '@/game/loading-progress';
+import RaceLoadingScreen from './race-loading-screen';
 import { claimRacePreload } from '@/game/race-preload';
 import { useRacePreload } from '@/hooks/use-race-preload';
 import { prepareTextureAssets } from '@/game/texture-bake-loader';
@@ -31,7 +33,7 @@ import { useGameFeedback } from '@/hooks/use-game-feedback';
 import CompetitionHud from './competition-hud';
 import ModeInstructions from './mode-instructions';
 import { interfaceTiming } from '@/game/interface-config';
-import { resolvePlayableCourse,type PlayableCourseId } from '@/game/playable-courses';
+import { resolvePlayableCourse,playableCourses,type PlayableCourseId } from '@/game/playable-courses';
 import { createFrameProfiler, type FrameReport, type PerformanceMode } from '@/game/frame-profiler';
 
 type Scene = ReturnType<typeof createScene>;
@@ -69,6 +71,9 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
   const [challengeMenuOpen, setChallengeMenuOpen] = useState(false);
   const [preparingCourse,setPreparingCourse]=useState(false);
   const [loadStage,setLoadStage]=useState('A preparar a pista');
+  const [loadProgress,setLoadProgress]=useState<number>(0);
+  const [loadingCourse,setLoadingCourse]=useState<PlayableCourseId|undefined>(connection?undefined:resolvePlayableCourse(course));
+  const initialLoading=useRef(true);
   const loadRequest=useRef(0),contextRequest=useRef(0),preparing=useRef(false);
   const activePreload=useRef<ReturnType<typeof claimRacePreload>|null>(null);
   const releasePreload=useCallback(()=>{activePreload.current?.release();activePreload.current=null;},[]);
@@ -158,23 +163,26 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
     clearInput(); unlockSound();
     const request=++loadRequest.current;
     const cancelled=()=>request!==loadRequest.current||scene.current!==world||!routeActive.current||!!onlineState.current.room;
-    preparing.current=true;setPreparingCourse(true);setLoadStage('A ler recursos da pista');
+    preparing.current=true;setPreparingCourse(true);setLoadingCourse(kind);setLoadProgress(loadingMilestones.start);setLoadStage('A ler recursos da pista');
+    let phase:LoadingPhase='assets';
     const reuseCourse=challengeState.current.phase!=='idle'&&challengeState.current.courseId===kind;
-    const onStage=(stage:string)=>{if(!cancelled())setLoadStage(stage);};
+    const onStage=(stage:string)=>{if(!cancelled()){setLoadStage(stage);const currentPhase=phase;setLoadProgress(p=>advanceLoadingProgress(p,currentPhase,stage));}};
     releasePreload();
     const lease=!reuseCourse||id!==selectedVehicle.current?claimRacePreload({course:kind,car:id,reuseCourse},onStage):null;
     activePreload.current=lease;
     try{
       if(lease)await lease.ready;
       if(cancelled())return;
+      phase='course';setLoadProgress(loadingMilestones.engineReady);setLoadStage('A preparar o percurso');
       const status=await world.startChallengeAsync(id,kind,{cancelled,onStage,takePhysics:lease?.takePhysics});
       if(cancelled()||!status)return;
+      setLoadProgress(loadingMilestones.complete);
       challengeCourseRef.current=kind;challengeState.current=status;setChallengeStatus(status);
       selectedVehicle.current=id;setVehicleId(id);
       challengeMenuVisible.current=false;setChallengeMenuOpen(false);
       resetLocation.current='garage';setLocation('garage');
       selectGearing('high');toolsVisible.current=false;setToolsOpen(false);
-    }catch(cause){if(!cancelled()&&!(cause instanceof LoadingCancelled))setError(cause instanceof Error?cause.message:'Não foi possível iniciar a pista.');}
+    }catch(cause){if(!cancelled()&&!(cause instanceof LoadingCancelled)){challengeMenuVisible.current=false;setChallengeMenuOpen(false);initialLoading.current=true;setError(cause instanceof Error?cause.message:'Não foi possível iniciar a pista.');}}
     finally{
       lease?.release();if(activePreload.current===lease)activePreload.current=null;
       if(request===loadRequest.current){preparing.current=false;setPreparingCourse(false);}
@@ -287,6 +295,7 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
     const keyMap: Record<string, ControlKey> = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'throttle', w: 'throttle', ArrowDown: 'reverse', s: 'reverse', ' ': 'brake', q: 'flipBackward', e: 'flipForward' };
     const keyDown = (event: KeyboardEvent) => {
       if (!routeActive.current) return;
+      if(initialLoading.current||preparing.current){if(event.key==='Escape'){event.preventDefault();if(challengeMenuVisible.current)closeChallengeMenu();else leaveChallenge();}return;}
       if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof HTMLElement && event.target.closest('button,[role="button"],[role="switch"]')) return;
       if (toolsVisible.current) { if (event.key === 'Escape') closeTools(); return; }
       if (challengeMenuVisible.current) { if (event.key === 'Escape') closeChallengeMenu(); return; }
@@ -335,15 +344,18 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
     releasePreload();cancelAnimationFrame(animation.current);scene.current?.dispose();scene.current=null;
     const request=++contextRequest.current;const kind=!connection&&!lastNetworkState.current?challengeCourseRef.current:undefined;
     const cancelled=()=>request!==contextRequest.current;
-    const loading={cancelled,onStage:(stage:string)=>{if(!cancelled())setLoadStage(stage);}};
-    setReady(false);setError('');setLoadStage('A ler recursos da pista');
+    let phase:LoadingPhase='assets';
+    const loading={cancelled,onStage:(stage:string)=>{if(!cancelled()){setLoadStage(stage);const currentPhase=phase;setLoadProgress(p=>advanceLoadingProgress(p,currentPhase,stage));}}};
+    initialLoading.current=true;setReady(false);setError('');setLoadProgress(loadingMilestones.start);setLoadingCourse(kind);setLoadStage('A ler recursos da pista');
     const lease=kind?claimRacePreload({course:kind,car:selectedVehicle.current},loading.onStage):null;
     activePreload.current=lease;
     try {
       if(lease)await lease.ready;else await prepareTextureAssets(undefined,loading.onStage);
       if(cancelled())return;
+      phase='engine';setLoadProgress(loadingMilestones.assetsReady);setLoadStage('A iniciar motor gráfico');
       const world = await createSceneAsync(gl, selectedVehicle.current, Platform.OS!=='web',kind,{...loading,takePhysics:lease?.takePhysics});
       if(cancelled()){world.dispose();return;}scene.current = world;
+      phase='course';setLoadProgress(loadingMilestones.engineReady);setLoadStage('A preparar o percurso');
       let appliedPerformanceMode:PerformanceMode='off';
       profiler.current.reset();
       world.setReducedGraphics(settingsRef.current.reducedGraphics);
@@ -412,7 +424,7 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
           animation.current = requestAnimationFrame(frame);
         } catch (cause) { silenceSound(); setError(cause instanceof Error ? cause.message : 'Erro ao desenhar a cena.'); }
       };
-      if(!cancelled()){animation.current = requestAnimationFrame(frame); setReady(true);}
+      if(!cancelled()){setLoadProgress(loadingMilestones.complete);initialLoading.current=false;animation.current = requestAnimationFrame(frame); setReady(true);}
     } catch (cause) { if(cancelled()||cause instanceof LoadingCancelled)return;silenceSound(); setError(cause instanceof Error ? cause.message : 'O dispositivo não conseguiu iniciar o 3D.'); }
     finally{lease?.release();if(activePreload.current===lease)activePreload.current=null;}
   }, [updateSound, updateHorn, silenceSound, feedback, connection,releasePreload]);
@@ -481,17 +493,9 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
           <Pressable accessibilityRole="button" accessibilityLabel="Abrir menu, instruções e definições" accessibilityState={{ expanded: toolsOpen }} onPress={openTools} style={[styles.action, compact && styles.compactAction, styles.menuToggle]}><Text style={styles.actionText}>☰ Menu</Text></Pressable>
         </View>
       </View>
-      {!ready || error.length > 0 ? (
-        <View style={styles.message}>
-          <Text style={styles.messageText}>
-            {error ? `Não foi possível iniciar o 3D. ${error}` : loadStage}
-          </Text>
-          <Pressable onPress={leaveChallenge} style={styles.action}><Text style={styles.actionText}>Voltar ao menu</Text></Pressable>
-        </View>
-      ) : null}
       <View style={styles.bottom} pointerEvents="box-none">
         <DrivingControls availableWidth={width - Math.max(insets.left, 12) - Math.max(insets.right, 12)} height={height} preferences={preferences} pressed={pressedControls}
-          speed={telemetry.speed} reverse={telemetry.reverse} showAir={true} disabled={!ready || !!error}
+          speed={telemetry.speed} reverse={telemetry.reverse} showAir={true} disabled={!ready || !!error || preparingCourse}
           onHold={holdControl} onRelease={releaseControl} onHorn={honk} hornPressed={hornPressed} />
         {!compact && <Text style={styles.hint} pointerEvents="none">{camera === 2 ? 'Arrasta na zona livre para rodar a câmara.' : Platform.OS === 'web' ? (challengeStatus.courseId === 'stunt' || challengeStatus.courseId === 'city' || challengeStatus.courseId === 'valley' || challengeStatus.courseId === 'moon') && challengeStatus.phase !== 'idle' ? 'WASD / setas · Q/E flips · Espaço trava · R recuperar' : 'WASD / setas · Espaço trava · C câmara · R recuperar · Esc menu' : 'Mantém os pedais premidos · Ajusta o tamanho em Menu'}</Text>}
       </View>
@@ -562,8 +566,8 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
         </ScrollView>
       </View></SafeAreaView>
     </Modal>
-    <ChallengeOverlay status={challengeMenuOpen?{...challengeStatus,phase:'idle'}:challengeStatus} onReplay={() => startChallenge(challengeStatus.vehicleId,resolvePlayableCourse(challengeStatus.courseId))} onLeave={leaveChallenge} onChooseCar={openChallengeMenu} />
-    <ChallengeMenu visible={challengeMenuOpen} loading={preparingCourse} loadingStage={loadStage} preloadHint={preloadHint} selected={challengeVehicle} courseId={challengeMenuCourse} bestByVehicle={challengeMenuBest} onSelect={setChallengeVehicle} onStart={id => startChallenge(id, challengeMenuCourse)} onClose={closeChallengeMenu} />
+    <ChallengeOverlay status={challengeMenuOpen||preparingCourse||!ready||!!error?{...challengeStatus,phase:'idle'}:challengeStatus} onReplay={() => startChallenge(challengeStatus.vehicleId,resolvePlayableCourse(challengeStatus.courseId))} onLeave={leaveChallenge} onChooseCar={openChallengeMenu} />
+    <ChallengeMenu visible={challengeMenuOpen} loading={preparingCourse} loadingStage={loadStage} loadingProgress={loadProgress} preloadHint={preloadHint} selected={challengeVehicle} courseId={challengeMenuCourse} bestByVehicle={challengeMenuBest} onSelect={setChallengeVehicle} onStart={id => startChallenge(id, challengeMenuCourse)} onClose={closeChallengeMenu} />
     <VehicleGarage visible={garageOpen} current={vehicleId} onClose={closeGarage} onTest={testVehicle} />
     <OnlineMenu visible={onlineMenuOpen} status={online} onClose={closeOnlineMenu}
       onTournament={action => { clearInput(); network.current?.tournament(action); }}
@@ -572,6 +576,9 @@ export default function DrivingScene({ initialCar = 'rally', course = 'stunt', c
       onCompetition={action => { clearInput(); network.current?.competition(action); if (action === 'start') closeOnlineMenu(); }}
       onLeave={() => { clearInput(); network.current?.leave(); }}
       onConnect={options => { clearInput(); void network.current?.connect({ ...options, vehicleId: selectedVehicle.current, getAccessToken: auth.getAccessToken }); }} />
+    {(!ready||!!error||preparingCourse&&!challengeMenuOpen)&&<View style={styles.loadingLayer}>
+      <RaceLoadingScreen courseName={loadingCourse?playableCourses[loadingCourse].name:'Lobby online'} stage={loadStage} progress={loadProgress} error={error||undefined} onCancel={leaveChallenge}/>
+    </View>}
   </View>;
 }
 
@@ -602,8 +609,7 @@ const styles = StyleSheet.create({
   challengeActionText: { color: ui.ink, fontSize: 12, fontWeight: '700' },
   bottom: { gap: 10 },
   hint: { alignSelf: 'center', textAlign: 'center', fontSize: 11, lineHeight: 16, color: ui.text, backgroundColor: ui.overlay, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4, maxWidth: '100%' },
-  message: { alignSelf: 'center', backgroundColor: ui.surface, borderRadius: 8, padding: 20, maxWidth: 350, borderWidth: 1, borderColor: ui.border },
-  messageText: { color: ui.text, textAlign: 'center', lineHeight: 20 },
+  loadingLayer:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:100,elevation:20,backgroundColor:ui.background},
   menuBackdrop: { flex: 1, backgroundColor: '#080b0de8', justifyContent: 'center', alignItems: 'center', padding: 12 },
   menuPanel: { width: '100%', maxWidth: 720, maxHeight: '92%', backgroundColor: '#171b1f', borderRadius: 18, borderWidth: 1, borderColor: '#39434a', overflow: 'hidden', flexShrink: 1 },
   menuHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderColor: '#30383d' },

@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import RaceLoadingScreen from '@/components/race-loading-screen';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Client, Room } from 'colyseus.js';
 import { useAuth } from '@/auth/auth-provider';
 import { isVehicleId, NETWORK_VERSION, ROOM_NAME, serverAddress } from '@/game/network-types';
 
-import { resolvePlayableCourse } from '@/game/playable-courses';
+import { resolvePlayableCourse,playableCourses } from '@/game/playable-courses';
 
 const Game = lazy(() => import('@/components/driving-scene'));
 const subscribe = () => () => {};
@@ -47,8 +47,6 @@ export default function Play() {
       if (!adopted && joined?.connection.isOpen) void joined.leave().catch(() => {});
     };
   }, [address, code, getAccessToken, mode, vehicle]);
-  const loading = <View style={styles.center}><Text style={styles.label}>{error || (mode === 'online' && !ready ? 'A entrar na sala…' : 'A preparar a pista…')}</Text>
-    <Pressable accessibilityRole="button" style={styles.back} onPress={() => router.canGoBack() ? router.back() : router.replace('/')}><Text>Voltar ao menu</Text></Pressable></View>;
+  const loading = <RaceLoadingScreen courseName={mode==='online'?'Lobby online':playableCourses[resolvePlayableCourse(course)].name} stage={mode==='online'&&!ready?'A entrar na sala':'A preparar a pista'} progress={0} error={error||undefined} onCancel={()=>router.canGoBack()?router.back():router.replace('/')}/>;
   return ready ? <Suspense fallback={loading}><Game initialCar={vehicle} course={track} connection={connection} /></Suspense> : loading;
 }
-const styles = StyleSheet.create({center:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#202124',gap:20},label:{color:'#fff',fontWeight:'700'},back:{backgroundColor:'#ffd12d',padding:15,borderRadius:8}});

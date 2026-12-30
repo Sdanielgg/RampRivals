@@ -4,12 +4,23 @@ import { stuntGroundGrid, stuntMeadowSurface } from './stunt-landscape';
 import { displacementNoise, valueNoise } from './noise-displacement';
 import { PaintedMesh, seededRandom } from './visual-theme';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
-import { createImpostorBatch } from './tree-impostor';
+import { createImpostorBatchSteps } from './tree-impostor';
+import { finishLoading } from './loading-steps';
 import { lodProfiles,type AdaptiveLodTier } from './adaptive-lod';
 import { textureMesh, type ProceduralTextures } from './procedural-textures';
+import { bakedMesh } from './prebaked-geometry';
 
 type Peak = [x:number,z:number,radius:number,height:number];
 const centerX=650;
+export function createHorizonTreeGeometry(){
+  const forest=new PaintedMesh(),cone=new THREE.ConeGeometry(1,1,7,1);
+  forest.primitive(cone,[0,.36,0],[.22,.72,.22],'#48643a',0);
+  forest.primitive(cone,[0,.66,0],[.17,.65,.17],'#59794a',.21);
+  forest.primitive(cone,[0,.89,0],[.10,.42,.10],'#688151',.4);
+  cone.dispose();
+  const treeMesh=forest.mesh('Pinhal distante'),treeGeometry=treeMesh.geometry;treeMesh.material.dispose();
+  return treeGeometry;
+}
 export const mountainLOD={high:[88,32],medium:[44,16],low:[22,8],near:185,mid:470} as const;
 
 // A handful of rounded grassy hills surround the open valley; large peaks are only on the horizon.
@@ -82,8 +93,10 @@ function backgroundHeight(x:number,z:number){
   const mask=THREE.MathUtils.smoothstep(edge,680,910);
   return -3.2+mask*(18+22*displacementNoise(x*.009,0,z*.009,810));
 }
-export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,instanced:boolean){
+export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mobile=false){return finishLoading(addStuntMountainSteps(group,textures,instanced,mobile));}
+export function* addStuntMountainSteps(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mobile=false){
   const terrain=new THREE.Group();terrain.name='Cordilheiras da Rota dos Cumes';group.add(terrain);
+  const backdrop=bakedMesh('stunt','backdrop',mobile,()=>{
   const backdrop=new THREE.PlaneGeometry(3400,3400,102,102);
   backdrop.rotateX(-Math.PI/2);backdrop.translate(centerX,0,0);
   const positions=backdrop.getAttribute('position'),colors:number[]=[];
@@ -93,7 +106,8 @@ export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,
     const c=green.clone().lerp(dry,.46+displacementNoise(x*.021,0,z*.021,41)*.38);
     colors.push(c.r,c.g,c.b);
   }
-  backdrop.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));backdrop.computeVertexNormals();
+  backdrop.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));backdrop.computeVertexNormals();return backdrop;
+  });
   const floor=new THREE.Mesh(backdrop,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
   floor.name='Relevo exterior';textureMesh(floor,textures,'grass',22,'ground');terrain.add(floor);
 
@@ -102,10 +116,11 @@ export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,
   const entries:{peak:Peak,meshes:THREE.Mesh[],tier:number}[]=[];
   const close=stuntPeaks.filter(([x,z,r])=>clearOfStuntRoute(x,z,r+17));
   for(const [i,peak] of [...close,...horizonPeaks].entries()){
+    yield 'A preparar montanhas';
     const near=i<close.length;
     const levels=near?(['high','medium','low'] as const):(['low'] as const);
     const meshes=levels.map(level=>{
-      const mesh=new THREE.Mesh(peakGeometry(peak,131+i*29,level),near?hillMaterial:material);
+      const mesh=new THREE.Mesh(bakedMesh('stunt','mountain-'+i+'-'+level,mobile,()=>peakGeometry(peak,131+i*29,level)),near?hillMaterial:material);
       mesh.name='Macico '+i+' '+level;
       mesh.userData.mountainLOD=level;mesh.userData.peak=i;
       // These purely scenic ranges extend beyond the small baked-light atlas.
@@ -119,14 +134,9 @@ export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,
   // Cheap silhouettes, separate from the detailed roadside trees: dense distant
   // wooded foothills and scattered granite outcrops, no collision or shadow passes.
   const rng=seededRandom(5983),trees:StaticInstance[]=[],rocks:StaticInstance[]=[];
-  const forest=new PaintedMesh();
-  const cone=new THREE.ConeGeometry(1,1,7,1);
-  forest.primitive(cone,[0,.36,0],[.22,.72,.22],'#48643a',0);
-  forest.primitive(cone,[0,.66,0],[.17,.65,.17],'#59794a',.21);
-  forest.primitive(cone,[0,.89,0],[.10,.42,.10],'#688151',.4);
-  cone.dispose();
-  const treeMesh=forest.mesh('Pinhal distante'),treeGeometry=treeMesh.geometry;treeMesh.material.dispose();
+  const treeGeometry=createHorizonTreeGeometry();
   for(let i=0;i<3100&&trees.length<1050;i++){
+    if(i%64===0)yield 'A preparar florestas distantes';
     const x=centerX+(rng()-.5)*1900,z=(rng()-.5)*1900;
     const d=Math.hypot(x-centerX,z);
     if(d<330||d>970||!clearOfStuntRoute(x,z,76))continue;
@@ -150,7 +160,7 @@ export function addStuntMountains(group:THREE.Group,textures:ProceduralTextures,
   if(instanced&&trees.length){
     const near=createInstancedBatch('Bosques do horizonte',treeGeometry,trees,.97);
     near.material.vertexColors=true;near.receiveShadow=false;near.userData.treeLOD='low';terrain.add(near);
-    const far=createImpostorBatch('Bosques do horizonte (impostor)','horizon-pine',[treeGeometry],trees);
+    const far=yield* createImpostorBatchSteps('Bosques do horizonte (impostor)','horizon-pine',[treeGeometry],trees);
     far.count=0;far.visible=false;terrain.add(far);
     const matrices=trees.map((_,i)=>{const m=new THREE.Matrix4();near.getMatrixAt(i,m);return m;});
     const colors=trees.map((_,i)=>{const c=new THREE.Color();near.getColorAt(i,c);return c;});

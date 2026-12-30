@@ -82,8 +82,8 @@ export function createPhysicsWorld(includeChallenge: boolean | 'stunt' | 'city' 
   world.addBody(ground);
   if (includeChallenge === 'stunt') { addStuntCollisions(world, terrainMaterial);installHeightfieldRayBounds(world);return world; }
   if (includeChallenge === 'city') { addCityCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
-  if (includeChallenge === 'valley') { addValleyCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
-  if (includeChallenge === 'moon') { addMoonCollisions(world,terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world);return world; }
+  if (includeChallenge === 'valley') { addValleyCollisions(world, terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world,true);return world; }
+  if (includeChallenge === 'moon') { addMoonCollisions(world,terrainMaterial);world.broadphase=new SAPBroadphase(world);installHeightfieldRayBounds(world,true);return world; }
   // Cannon's heightfield raycasts assume square tiles. Share edge samples so
   // suspension rays hit every section of the long course without gaps.
   for (let row = 0; row < trail.rows - 1; row += trail.columns - 1) {

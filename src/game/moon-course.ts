@@ -2,6 +2,8 @@
 import { displacementNoise } from './noise-displacement';
 import { seededRandom } from './visual-theme';
 import type { StuntPoint } from './stunt-course';
+import { createRouteNearest } from './route-nearest';
+import { takePreparedHeights } from './prebaked-geometry';
 
 export const moonCourse={id:'moon',name:'Circuito Lunar',width:24,laps:3,countdown:3,recoveryPenalty:0} as const;
 export const moonCenterZ=-1800,moonGravity=5.2,moonSunOffset=[-36,31,34] as const;
@@ -36,18 +38,7 @@ export function moonPointAt(distance:number):StuntPoint{
  return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,dx:dir.x,dz:dir.z,nx:-dir.z,nz:dir.x};
 }
 export const moonRoadSamples=Array.from({length:Math.ceil(moonLength)},(_,i)=>moonPointAt(i*moonLength/Math.ceil(moonLength)));
-const gridSize=40,routeGrid=new Map<string,number[]>();
-for(let i=0;i<route.length-1;i++){const a=route[i],key=Math.floor(a.x/gridSize)+':'+Math.floor(a.z/gridSize);const list=routeGrid.get(key)??[];list.push(i);routeGrid.set(key,list);}
-export function moonNearest(x:number,z:number){
- const ix=Math.floor(x/gridSize),iz=Math.floor(z/gridSize);let nearest=Infinity,s=0;
- for(let a=ix-2;a<=ix+2;a++)for(let b=iz-2;b<=iz+2;b++){
-  const list=routeGrid.get(a+':'+b);if(!list)continue;
-  for(const i of list){const p=route[i],q=route[i+1],dx=q.x-p.x,dz=q.z-p.z,t=Math.max(0,Math.min(1,((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz))),dist=(x-p.x-dx*t)**2+(z-p.z-dz*t)**2;
-   if(dist<nearest){nearest=dist;s=p.s+t*(q.s-p.s);}
-  }
- }
- return {distance:Math.sqrt(nearest),s};
-}
+export const moonNearest=createRouteNearest(route,40,2);
 const jump=(i:number,at:number,height:number)=>({distance:straights[i].start+at,approach:36,descent:66,height});
 export const moonJumps=[jump(0,78,4.6),jump(2,26,3.8),jump(3,62,4.5)];
 export function moonRoadHeight(s:number){
@@ -110,20 +101,19 @@ export function rawMoonHeight(x:number,z:number){
 }
 export const moonTileSize=48,moonCellSize=2,moonTileDivisions=24;
 type Tile={x:number;z:number;heights:number[][]};
-const tiles=new Map<string,Tile>();let initialized=false;
-const floorX=(x:number)=>Math.floor(x/moonTileSize)*moonTileSize;
-const ceilZ=(z:number)=>moonCenterZ+Math.ceil((z-moonCenterZ)/moonTileSize)*moonTileSize;
-const key=(x:number,z:number)=>x+':'+z;
+const tiles:Tile[]=[];const tileGrid:(Tile|undefined)[]=new Array(20*23);let initialized=false;
 export function getMoonTiles(){
- if(initialized)return [...tiles.values()];initialized=true;
+ if(initialized)return tiles.slice();initialized=true;
+ const baked=takePreparedHeights('moon');
+ if(baked){for(const tile of baked){tiles.push(tile);tileGrid[(Math.round(tile.x/48)+10)*23+11-Math.round((tile.z-moonCenterZ)/48)]=tile;}return tiles.slice();}
  for(let x=-480;x<480;x+=moonTileSize)for(let z=moonCenterZ+528;z>moonCenterZ-576;z-=moonTileSize){
   if(moonNearest(x+24,z-24).distance>104)continue;
   const heights=Array.from({length:25},(_,i)=>Array.from({length:25},(_,j)=>rawMoonHeight(x+i*moonCellSize,z-j*moonCellSize)));
-  tiles.set(key(x,z),{x,z,heights});
+  const tile={x,z,heights};tiles.push(tile);tileGrid[(Math.round(x/48)+10)*23+11-Math.round((z-moonCenterZ)/48)]=tile;
  }
- return [...tiles.values()];
+ return tiles.slice();
 }
-export function moonTileAt(x:number,z:number){if(!initialized)getMoonTiles();return tiles.get(key(floorX(x),ceilZ(z)));}
+export function moonTileAt(x:number,z:number){if(!initialized)getMoonTiles();const i=Math.floor(x/48)+10,j=11-Math.ceil((z-moonCenterZ)/48);return i>=0&&i<20&&j>=0&&j<23?tileGrid[i*23+j]:undefined;}
 export function moonHeightAt(x:number,z:number){
  const tile=moonTileAt(x,z);if(!tile)return rawMoonHeight(x,z);
  const gx=(x-tile.x)/moonCellSize,gz=(tile.z-z)/moonCellSize,i=Math.min(23,Math.floor(gx)),j=Math.min(23,Math.floor(gz)),u=gx-i,v=gz-j;

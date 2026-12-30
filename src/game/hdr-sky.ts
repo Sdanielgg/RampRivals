@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakedHalfPixels } from './prebaked-textures';
 import { RallyLook, sunOffset } from './visual-theme';
 import { valleySunOffset } from './valley-course';
 import { moonSunOffset } from './moon-course';
@@ -46,7 +47,7 @@ export function sampleHdrSky(direction: THREE.Vector3, color = new THREE.Color()
 const skyPixels = new Map<SkyProfileId,Uint16Array<ArrayBuffer>>();
 export function createHdrSkyTexture(profile:SkyProfileId='serra') {
   const { width, height } = hdrSkySettings;
-  let pixels=skyPixels.get(profile);
+  let pixels=skyPixels.get(profile)??bakedHalfPixels(`sky-${profile}`,'hdr',width*height*4);
   if (!pixels) {
     pixels = new Uint16Array(width * height * 4);
     const direction = new THREE.Vector3(); const color = new THREE.Color();
@@ -58,8 +59,8 @@ export function createHdrSkyTexture(profile:SkyProfileId='serra') {
       pixels[i + 2] = THREE.DataUtils.toHalfFloat(color.b);
       pixels[i + 3] = THREE.DataUtils.toHalfFloat(1);
     }
-    skyPixels.set(profile,pixels);
   }
+  skyPixels.set(profile,pixels);
   const image = new THREE.DataTexture(pixels, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
   image.name = 'Ramp Rivals / procedural HDRI 360 / '+profile;
   image.mapping = THREE.EquirectangularReflectionMapping;

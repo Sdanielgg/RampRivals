@@ -4,15 +4,18 @@ import { PaintedMesh,seededRandom,RallyLook } from './visual-theme';
 import { displacementNoise } from './noise-displacement';
 import { createInstancedBatch,type StaticInstance } from './gpu-instancing';
 import { textureMesh,projectUV, type ProceduralTextures } from './procedural-textures';
-import { createCourseSurfaceMaps,type CourseSurfaceMaps,type CourseSurfaceKind } from './course-surface-textures';
+import { createCourseSurfaceMaps,prepareCourseSurfaceTextures,type CourseSurfaceMaps,type CourseSurfaceKind } from './course-surface-textures';
 import { createPlantGeometry,expandPlantFallback,type PlantKind } from './plant-geometry';
 import { treeDimensions,type TreeSpecies } from './tree-geometry';
-import { createTreeLOD } from './tree-lod';
+import { createTreeLODSteps } from './tree-lod';
+import { finishLoading } from './loading-steps';
 import { markBakedReceiver } from './baked-lighting';
 import { glowSprite,setGlowActive } from './emissive';
 import { blockLabel } from './block-label';
 import { batchModel } from './trail-models';
-import { sectorizeScenery } from './spatial-culling';
+import { appendMobileTerrain } from './mobile-terrain';
+import { cachedCourseTerrain } from './course-terrain-cache';
+import { sectorizeScenerySteps } from './spatial-culling';
 import type { AdaptiveLodTier } from './adaptive-lod';
 
 type GridBatch={positions:number[];colors:number[];normals:number[];indices:number[]};
@@ -25,7 +28,8 @@ function geometry(b:GridBatch){
 }
 function makeMesh(b:GridBatch,material:THREE.Material,name:string){const m=new THREE.Mesh(geometry(b),material);m.name=name;return m;}
 
-function mountains(root:THREE.Group,surfaces:CourseSurfaceMaps,mobile:boolean){
+function* mountains(root:THREE.Group,surfaces:CourseSurfaceMaps,mobile:boolean){
+ const batches=cachedCourseTerrain('valley',mobile,()=>{
  const close=new Map<string,GridBatch>(),far=new Map<string,GridBatch>(),span=mobile?192:144;
  const gold=new THREE.Color('#a28a56'),green=new THREE.Color('#6d7949'),rock=new THREE.Color('#776e68'),sand=new THREE.Color('#af9272'),color=new THREE.Color(),normal=new THREE.Vector3();
  function chunk(map:Map<string,GridBatch>,x:number,z:number){
@@ -43,6 +47,15 @@ function mountains(root:THREE.Group,surfaces:CourseSurfaceMaps,mobile:boolean){
    b.positions.push(x,y,z);b.colors.push(color.r,color.g,color.b);b.normals.push(normal.x,normal.y,normal.z);
  }
  function tile(b:GridBatch,x0:number,z0:number,div:number,step:number,height:(x:number,z:number)=>number){
+  if(mobile){
+   const heights=Array.from({length:div+1},(_,i)=>Array.from({length:div+1},(_,j)=>height(x0+i*step,z0-j*step)));
+   appendMobileTerrain(div,(i,j)=>heights[i][j],(i,j,size)=>{
+    const d=valleyNearest(x0+(i+size/2)*step,z0-(j+size/2)*step).distance-size*step*Math.SQRT1_2;
+    // Keep every physical driving triangle, including shoulders and recovery.
+    return step===valleyCellSize?(d>58?.36:0):(d>220?1.8:0);
+   },(i,j)=>{const index=b.positions.length/3;vertex(b,x0+i*step,heights[i][j],z0-j*step,step,height);return index;},b.indices,step===valleyCellSize?8:4);
+   return;
+  }
   const base=b.positions.length/3;
   for(let i=0;i<=div;i++)for(let j=0;j<=div;j++){
    const x=x0+i*step,z=z0-j*step;vertex(b,x,height(x,z),z,step,height);
@@ -70,27 +83,32 @@ function mountains(root:THREE.Group,surfaces:CourseSurfaceMaps,mobile:boolean){
   if(valleyTileAt(x+24,z+24))join(x,z,1,0);
   if(valleyTileAt(x+24,z-72))join(x,z-48,1,0);
  }
+ return {close:Array.from(close.values(),geometry),far:Array.from(far.values(),geometry)};
+ });
  const terrainM=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.98,side:THREE.DoubleSide});
- for(const b of close.values()){
-  const m=makeMesh(b,terrainM,'Encosta física');m.receiveShadow=true;markBakedReceiver(m);
+ for(const g of batches.close){
+  yield 'A construir terreno';
+  const m=new THREE.Mesh(g,terrainM);m.name='Encosta física';m.receiveShadow=true;markBakedReceiver(m);
   surfaces.apply(m,'autumnSoil','ground');root.add(m);
  }
  const distantM=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide});
- for(const b of far.values()){
-  const m=makeMesh(b,distantM,'Montanhas distantes');
+ for(const g of batches.far){
+  yield 'A construir montanhas';
+  const m=new THREE.Mesh(g,distantM);m.name='Montanhas distantes';
   surfaces.apply(m,'stratifiedRock','ground',19);root.add(m);
  }
 }
 
-function roads(root:THREE.Group,surfaces:CourseSurfaceMaps){
+function* roads(root:THREE.Group,surfaces:CourseSurfaceMaps){
  const asphalt=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94});
  const gravel=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
  const roadColor=new THREE.Color('#394047'),edgeColor=new THREE.Color('#a08a6b'),color=new THREE.Color();
  const sampleStep=valleyLength/valleyRoadSamples.length;
  // Dedicated ribbon follows the exact triangles of Cannon's actual terrain.
- function strip(name:string,left:number,right:number,material:THREE.MeshStandardMaterial,base:THREE.Color,columns:number,kind:CourseSurfaceKind){
+ function* strip(name:string,left:number,right:number,material:THREE.MeshStandardMaterial,base:THREE.Color,columns:number,kind:CourseSurfaceKind){
   const chunks=new Map<number,GridBatch>();
   for(let i=0;i<valleyRoadSamples.length;i++){
+   if(i%64===0)yield 'A construir estradas';
    const a=valleyRoadSamples[i],b=valleyRoadSamples[(i+1)%valleyRoadSamples.length];
    if(valleyBridgeZone((a.x+b.x)/2,(a.z+b.z)/2))continue;
    const cell=Math.floor(i*sampleStep/144);let batch=chunks.get(cell);if(!batch){batch=fresh();chunks.set(cell,batch);}
@@ -108,8 +126,8 @@ function roads(root:THREE.Group,surfaces:CourseSurfaceMaps){
   for(const batch of chunks.values()){const mesh=makeMesh(batch,material,name);mesh.receiveShadow=true;markBakedReceiver(mesh);
    surfaces.apply(mesh,kind,'ground');root.add(mesh);}
  }
- strip('Asfalto das encostas',-9,9,asphalt,roadColor,10,'dryAsphalt');
- strip('Berma de saibro',-11,-9,gravel,edgeColor,2,'gravel');strip('Berma de saibro',9,11,gravel,edgeColor,2,'gravel');
+ yield* strip('Asfalto das encostas',-9,9,asphalt,roadColor,10,'dryAsphalt');
+ yield* strip('Berma de saibro',-11,-9,gravel,edgeColor,2,'gravel');yield* strip('Berma de saibro',9,11,gravel,edgeColor,2,'gravel');
 
  // Road paint is an exact ribbon too. Yellow dashed centre and ivory edges.
  const paint=new PaintedMesh();
@@ -129,9 +147,9 @@ function roads(root:THREE.Group,surfaces:CourseSurfaceMaps){
  const marks=paint.mesh('Marcações das encostas e ponte');marks.receiveShadow=true;surfaces.apply(marks,'wornPaint','ground');markBakedReceiver(marks);root.add(marks);
 }
 
-function river(root:THREE.Group,textures:ProceduralTextures){
+function river(root:THREE.Group,textures:ProceduralTextures,mobile:boolean){
  const b=fresh(),deep=new THREE.Color('#427e90'),edge=new THREE.Color('#729b95'),sun=new THREE.Color('#dba66c'),color=new THREE.Color();
- const rows=240,columns=10;
+ const rows=mobile?160:240,columns=mobile?5:10;
  for(let i=0;i<=rows;i++){
   const z=-960+i*1920/rows,center=valleyRiverCenter(z),width=valleyRiverHalfWidth(z)+2.5;
   for(let j=0;j<=columns;j++){
@@ -228,7 +246,7 @@ function bridges(root:THREE.Group,surfaces:CourseSurfaceMaps,instanced:boolean){
  }
 }
 
-function landscape(root:THREE.Group,textures:ProceduralTextures,surfaces:CourseSurfaceMaps,instanced:boolean,mobile:boolean){
+function* landscape(root:THREE.Group,textures:ProceduralTextures,surfaces:CourseSurfaceMaps,instanced:boolean,mobile:boolean){
  const rng=seededRandom(912406),treeItems:Record<TreeSpecies,StaticInstance[]>={pine:[],oak:[],birch:[],poplar:[]};
  const occupied:{x:number;z:number;r:number}[]=[];
  const canGrow=(x:number,z:number,clearance:number)=>!valleyBridgeZone(x,z)&&Math.abs(x-valleyRiverCenter(z))>valleyRiverHalfWidth(z)+4&&valleyNearest(x,z).distance>clearance;
@@ -241,16 +259,18 @@ function landscape(root:THREE.Group,textures:ProceduralTextures,surfaces:CourseS
  }
  const autumn:TreeSpecies[]=['oak','birch','poplar','oak','birch','pine'];
  for(let s=5;s<valleyLength;s+=13){
+  yield 'A distribuir árvores';
   const p=valleyPointAt(s);
   for(const side of [-1,1]){
    const offset=(18+rng()*27)*side;tree(p.x+p.nx*offset,p.z+p.nz*offset,autumn[Math.floor(rng()*autumn.length)]);
   }
  }
  for(let i=0;i<450&&occupied.length<290;i++){
+  if(i%24===0)yield 'A distribuir árvores';
   const x=valleyCenterX+(rng()<.5?-1:1)*(83+rng()*255),z=(rng()-.5)*850;
   tree(x,z,autumn[Math.floor(rng()*autumn.length)]);
  }
- const treeUpdate=createTreeLOD(root,textures,instanced,treeItems,'autumn',mobile);
+ const treeUpdate=yield* createTreeLODSteps(root,textures,instanced,treeItems,'autumn',mobile,mobile);
  const kinds:PlantKind[]=['grass','dryGrass','tallGrass','fern','shrub','heather','wildflowers'];
  const plants=Object.fromEntries(kinds.map(kind=>[kind,[]])) as unknown as Record<PlantKind,StaticInstance[]>;
  const tints:Record<PlantKind,string[]>={grass:['#e1c98b','#e2cd9b'],dryGrass:['#f5d38d','#efb96b'],tallGrass:['#eab16d','#e9d39b'],fern:['#e8c376','#d4b37b'],shrub:['#dcb27c','#d9af91'],heather:['#f8c3d0','#d3b3f1','#f0cfb3'],wildflowers:['#fff0c8','#f8cae0','#fceabc','#f6d5bd']};
@@ -260,6 +280,7 @@ function landscape(root:THREE.Group,textures:ProceduralTextures,surfaces:CourseS
   const colors=tints[kind];plants[kind].push({position:[x,y-.02,z],scale:[size,size,size],yaw:rng()*6.28,color:colors[Math.floor(rng()*colors.length)]});
  }
  for(let s=3;s<valleyLength;s+=3.8){
+  if(Math.round((s-3)/3.8)%16===0)yield 'A distribuir vegetação';
   const p=valleyPointAt(s);
   for(const side of [-1,1])for(let i=0;i<3;i++){
    const offset=(12.8+rng()*13)*side,x=p.x+p.nx*offset+(rng()-.5)*2,z=p.z+p.nz*offset+(rng()-.5)*2;
@@ -273,13 +294,15 @@ function landscape(root:THREE.Group,textures:ProceduralTextures,surfaces:CourseS
   for(let i=0;i<4;i++){const offset=(12.7+rng()*3.8)*side;plant(p.x+p.nx*offset+(rng()-.5)*2,p.z+p.nz*offset+(rng()-.5)*2,i===0?'heather':'wildflowers',1.25+rng()*.75);}
  }
  for(let i=0;i<650;i++){
+  if(i%24===0)yield 'A distribuir vegetação';
   const x=valleyCenterX+(rng()<.5?-1:1)*(83+rng()*250),z=(rng()-.5)*840;
   plant(x,z,kinds[Math.floor(rng()*kinds.length)],.95+rng()*.75);
  }
  const updates:((pos:THREE.Vector3,reduced:boolean)=>void)[]=[];
  for(const kind of kinds){
+  yield 'A construir vegetação';
   const items=plants[kind];if(!items.length)continue;
-  const g=createPlantGeometry(kind,mobile);
+  const g=createPlantGeometry(kind,mobile,mobile);
   if(instanced){
    const mesh=createInstancedBatch('Flores e vegetação / '+kind,g,items,.94);mesh.material.vertexColors=true;mesh.material.flatShading=false;mesh.material.side=THREE.DoubleSide;
    textureMesh(mesh,textures,'foliage',.95);mesh.userData.valleyPlant=kind;mesh.receiveShadow=true;root.add(mesh);
@@ -322,11 +345,16 @@ function landscape(root:THREE.Group,textures:ProceduralTextures,surfaces:CourseS
  };
 }
 
-export function createValleyScene(textures:ProceduralTextures,instanced:boolean,mobile=false){
+export function createValleyScene(textures:ProceduralTextures,instanced:boolean,mobile=false){return finishLoading(createValleySceneSteps(textures,instanced,mobile));}
+export function* createValleySceneSteps(textures:ProceduralTextures,instanced:boolean,mobile=false){
  const group=new THREE.Group();group.name=valleyCourse.name;group.visible=false;
- const surfaceMaps=createCourseSurfaceMaps(!!textures.getSurfaceAtlas());
- mountains(group,surfaceMaps,mobile);roads(group,surfaceMaps);const advanceWater=river(group,textures);bridges(group,surfaceMaps,instanced);
- const updateLandscape=landscape(group,textures,surfaceMaps,instanced,mobile);
+ const useAtlas=!!textures.getSurfaceAtlas();yield* prepareCourseSurfaceTextures(useAtlas);
+ const surfaceMaps=createCourseSurfaceMaps(useAtlas);
+ yield 'A preparar terreno';yield* mountains(group,surfaceMaps,mobile);yield* roads(group,surfaceMaps);
+ yield 'A preparar rio';const advanceWater=river(group,textures,mobile);
+ yield 'A construir pontes';bridges(group,surfaceMaps,instanced);
+ const updateLandscape=yield* landscape(group,textures,surfaceMaps,instanced,mobile);
+ yield 'A preparar meta e checkpoints';
  // A low camera cannot see the gap over the raised launch lip. Warn the player.
  const warning=new THREE.Group();warning.position.set(valleyCenterX-63,32,valleyBridgeZ+12);warning.rotation.y=-Math.PI/2;group.add(warning);
  const warningBoard=new THREE.Mesh(new THREE.BoxGeometry(4.2,1.1,.22),new THREE.MeshStandardMaterial({color:'#26332f',roughness:.86}));warning.add(warningBoard);
@@ -345,7 +373,7 @@ export function createValleyScene(textures:ProceduralTextures,instanced:boolean,
   batchModel(g);return material;
  });
  const halos=[-1,1].map(()=>{const halo=glowSprite(textures,RallyLook.amber,1.6,1.6,.55);setGlowActive(halo,false,textures);group.add(halo);return halo;});
- const sectors=sectorizeScenery(group,mesh=>mesh.userData.treeLOD!==undefined?(mobile?220:128):mesh.name==='Rochas da encosta'||mesh.name==='Folhas caídas de outono'||mesh.name==='Postes das guardas'?(mobile?216:128):undefined);
+ const sectors=yield* sectorizeScenerySteps(group,mesh=>mesh.userData.treeLOD!==undefined?(mobile?undefined:128):mesh.name==='Rochas da encosta'||mesh.name==='Folhas caídas de outono'||mesh.name==='Postes das guardas'?(mobile?320:128):undefined);
  group.updateMatrixWorld(true);
  if(mobile)group.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Group){o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;}});
  let prev=-1;

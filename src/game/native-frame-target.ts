@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { renderDimensions } from './dynamic-resolution';
+import { withShaderTarget } from './shader-warmup';
 
 type Size={width:number;height:number};
 
@@ -81,6 +82,14 @@ export function createNativeFrameTarget(renderer:THREE.WebGLRenderer){
   }
   return {
     get enabled(){return enabled;},
+    get shaderTarget(){return enabled?target:null;},
+    *precompileSteps(){
+      if(!enabled)return;
+      try{
+        if(glow&&glowSupported){yield 'A preparar bloom';quad.material=glowMaterial;withShaderTarget(renderer,glowTarget,()=>renderer.compile(scene,camera));}
+        yield 'A preparar apresentação';quad.material=material;withShaderTarget(renderer,null,()=>renderer.compile(scene,camera));
+      }finally{quad.material=material;}
+    },
     setGlow(value:boolean){glow=value;},
     render(full:Size,scale:number,resize:(size:Size)=>void,draw:()=>void){
       const size=renderDimensions(full.width,full.height,scale);

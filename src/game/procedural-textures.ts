@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { bindSurfaceAtlas, createSurfaceAtlas, packSurfaceAtlas, type SurfaceAtlas } from './surface-atlas';
+import { bakedPixels,bakedSurfaceAtlas,bakedSurfaceTile } from './prebaked-textures';
+import { bindSurfaceAtlas, createSurfaceAtlas, packSurfaceAtlas,packSurfaceAtlasSteps, type SurfaceAtlas } from './surface-atlas';
 
 /** Small, seamless material maps generated once in memory from a fixed seed. */
 export const textureKinds = ['asphalt', 'dirt', 'grass', 'stone', 'concrete', 'paint', 'metal', 'rubber', 'foliage'] as const;
@@ -23,9 +24,9 @@ function noise(u: number, v: number, cellsX: number, cellsY = cellsX, seed = 41)
   const x = wrap(u, 1) * cellsX; const y = wrap(v, 1) * cellsY;
   const ix = Math.floor(x); const iy = Math.floor(y);
   const a = smooth(x - ix); const b = smooth(y - iy);
-  const value = (dx: number, dy: number) => hash(wrap(ix + dx, cellsX), wrap(iy + dy, cellsY), seed);
-  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(value(0, 0), value(1, 0), a),
-    THREE.MathUtils.lerp(value(0, 1), value(1, 1), a), b);
+  const nextX=ix+1===cellsX?0:ix+1,nextY=iy+1===cellsY?0:iy+1;
+  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(hash(ix,iy,seed),hash(nextX,iy,seed),a),
+    THREE.MathUtils.lerp(hash(ix,nextY,seed),hash(nextX,nextY,seed),a),b);
 }
 
 function fractal(u: number, v: number, seed: number) {
@@ -43,8 +44,9 @@ function cellEdge(u: number, v: number, cells: number, seed: number) {
   let nearest = Infinity; let second = Infinity;
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
     const cx = ix + dx; const cy = iy + dy;
-    const px = cx + hash(wrap(cx, cells), wrap(cy, cells), seed);
-    const py = cy + hash(wrap(cx, cells), wrap(cy, cells), seed + 1);
+    const wx=cx<0?cx+cells:cx>=cells?cx-cells:cx,wy=cy<0?cy+cells:cy>=cells?cy-cells:cy;
+    const px = cx + hash(wx,wy,seed);
+    const py = cy + hash(wx,wy,seed+1);
     const distance = Math.hypot(x - px, y - py);
     if (distance < nearest) { second = nearest; nearest = distance; }
     else if (distance < second) second = distance;
@@ -125,10 +127,10 @@ export const roughnessRanges: Record<TextureKind, readonly [number, number]> = {
   foliage: [.78, .99],
 };
 
-export function sampleRoughness(kind: TextureKind, u: number, v: number) {
+export function sampleRoughness(kind: TextureKind, u: number, v: number, albedo=sampleTexture(kind,u,v)) {
   const seed = textureKinds.indexOf(kind) * 13 + 19;
   // Dark pores, cracks and stains tend to be rougher than polished surface grains.
-  const tone = THREE.MathUtils.clamp((sampleTexture(kind, u, v) / 255 - .68) / .32, 0, 1);
+  const tone = THREE.MathUtils.clamp((albedo / 255 - .68) / .32, 0, 1);
   const patches = fractal(u, v, seed + 31);
   const grain = kind === 'metal' ? noise(u, v, 8, 96, seed + 9) : noise(u, v, 48, 48, seed + 32);
   const variation = THREE.MathUtils.clamp((1 - tone) * .52 + patches * .30 + grain * .18, 0, 1);
@@ -137,10 +139,10 @@ export function sampleRoughness(kind: TextureKind, u: number, v: number) {
 }
 
 /** Three r162 reads roughness from the green channel; RGB copies ease inspection. */
-export function roughnessPixels(kind: TextureKind) {
+export function roughnessPixels(kind: TextureKind,albedo?:Uint8Array) {
   const pixels = new Uint8Array(textureSize * textureSize * 4);
   for (let y = 0; y < textureSize; y++) for (let x = 0; x < textureSize; x++) {
-    const value = sampleRoughness(kind, (x + .5) / textureSize, (y + .5) / textureSize);
+    const value = sampleRoughness(kind, (x + .5) / textureSize, (y + .5) / textureSize,albedo?.[(y*textureSize+x)*4]);
     const i = (y * textureSize + x) * 4;
     pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
     pixels[i + 3] = 255;
@@ -154,10 +156,10 @@ export const normalRelief: Record<TextureKind, number> = {
   paint: .004, metal: .007, rubber: .022, foliage: .014,
 };
 
-export function sampleNormalHeight(kind: TextureKind, u: number, v: number) {
+export function sampleNormalHeight(kind: TextureKind, u: number, v: number, albedo=sampleTexture(kind,u,v)) {
   const seed = textureKinds.indexOf(kind) * 13 + 19;
   // Match the albedo microstructure: dark cracks and pores sit below the raised grains.
-  const tone = THREE.MathUtils.clamp((sampleTexture(kind, u, v) / 255 - .65) / .35, 0, 1);
+  const tone = THREE.MathUtils.clamp((albedo / 255 - .65) / .35, 0, 1);
   const grain = noise(u, v, 48, 48, seed + 54);
   if (kind === 'rubber') {
     const tread = Math.abs(Math.sin(Math.PI * 2 * (u * 16 + v * 8)));
@@ -170,11 +172,11 @@ export function sampleNormalHeight(kind: TextureKind, u: number, v: number) {
 /** Wrapped central differences preserve continuity at the edges of a repeated tile.
  * RGB encodes the unit tangent-space normal (OpenGL +Y convention), never surface colour.
  */
-export function normalPixels(kind: TextureKind) {
+export function normalPixels(kind: TextureKind,albedo?:Uint8Array) {
   const size = textureSize;
   const heights = new Float32Array(size * size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    heights[y * size + x] = sampleNormalHeight(kind, (x + .5) / size, (y + .5) / size);
+    heights[y * size + x] = sampleNormalHeight(kind, (x + .5) / size, (y + .5) / size,albedo?.[(y*size+x)*4]);
   }
   const pixels = new Uint8Array(size * size * 4);
   const height = (x: number, y: number) => heights[wrap(y, size) * size + wrap(x, size)];
@@ -219,7 +221,8 @@ export function waterMapPixels() {
 }
 
 function createWaterMaps() {
-  const pixels=waterMapPixels();
+  const normal=bakedPixels('base','water-normal',waterMapSize*waterMapSize*4),roughness=bakedPixels('base','water-roughness',waterMapSize*waterMapSize*4);
+  const pixels=normal&&roughness?{normal,roughness}:waterMapPixels();
   function make(data: Uint8Array<ArrayBuffer>, name:string){
     const t=new THREE.DataTexture(data,waterMapSize,waterMapSize,THREE.RGBAFormat,THREE.UnsignedByteType);
     t.name=name;t.colorSpace=THREE.NoColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;
@@ -230,8 +233,28 @@ function createWaterMaps() {
 }
 
 
+export function haloPixels(){
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const radius = Math.hypot((x + .5) / size * 2 - 1, (y + .5) / size * 2 - 1);
+    const alpha = Math.max(0, 1 - radius) ** 2.2;
+    const index = (y * size + x) * 4;
+    pixels[index] = pixels[index + 1] = pixels[index + 2] = 255;
+    pixels[index + 3] = Math.round(alpha * 255);
+  }
+  return pixels;
+}
+
 // CPU atlas pixels are deterministic and reused across scenes; GPU ownership stays local.
 let packedSurfacePixels:ReturnType<typeof packSurfaceAtlas>|undefined;
+export function* prepareBaseTextures(){
+ if(packedSurfacePixels)return;
+ packedSurfacePixels=bakedSurfaceAtlas('base');if(packedSurfacePixels)return;
+ const tiles=[];
+ for(const kind of textureKinds){yield 'A preparar materiais';const tile=bakedSurfaceTile('base',kind,textureSize);if(tile){tiles.push(tile);continue;}const color=texturePixels(kind);yield 'A preparar materiais';const roughness=roughnessPixels(kind,color);yield 'A preparar materiais';const normal=normalPixels(kind,color);tiles.push({color,roughness,normal});}
+ packedSurfacePixels??=yield* packSurfaceAtlasSteps(tiles);
+}
 export function createProceduralTextures(usePackedAtlas=false) {
   let atlas:SurfaceAtlas|undefined;
   const cache = new Map<TextureKind, THREE.DataTexture>();
@@ -244,7 +267,7 @@ export function createProceduralTextures(usePackedAtlas=false) {
     getSurfaceAtlas(){
       if(!usePackedAtlas)return undefined;
       if(!atlas){
-        packedSurfacePixels??=packSurfaceAtlas(textureKinds.map(kind=>({color:texturePixels(kind),roughness:roughnessPixels(kind),normal:normalPixels(kind)})));
+        packedSurfacePixels??=bakedSurfaceAtlas('base')??packSurfaceAtlas(textureKinds.map(kind=>{const baked=bakedSurfaceTile('base',kind,textureSize);if(baked)return baked;const color=texturePixels(kind);return {color,roughness:roughnessPixels(kind,color),normal:normalPixels(kind,color)};}));
         atlas=createSurfaceAtlas(packedSurfacePixels);
       }
       return atlas;
@@ -252,15 +275,7 @@ export function createProceduralTextures(usePackedAtlas=false) {
     getWaterMaps() { return water ??= createWaterMaps(); },
     getGlow() {
       if (!glow) {
-        const size = 64;
-        const pixels = new Uint8Array(size * size * 4);
-        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-          const radius = Math.hypot((x + .5) / size * 2 - 1, (y + .5) / size * 2 - 1);
-          const alpha = Math.max(0, 1 - radius) ** 2.2;
-          const index = (y * size + x) * 4;
-          pixels[index] = pixels[index + 1] = pixels[index + 2] = 255;
-          pixels[index + 3] = Math.round(alpha * 255);
-        }
+        const size=64,pixels=bakedPixels('base','halo',size*size*4)??haloPixels();
         glow = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
         glow.name = 'Procedural / halo'; glow.colorSpace = THREE.SRGBColorSpace;
         glow.magFilter = glow.minFilter = THREE.LinearFilter; glow.needsUpdate = true;
@@ -272,7 +287,7 @@ export function createProceduralTextures(usePackedAtlas=false) {
     get(kind: TextureKind) {
       let texture = cache.get(kind);
       if (!texture) {
-        texture = new THREE.DataTexture(texturePixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
+        texture = new THREE.DataTexture(bakedPixels('base',kind+'-color',textureSize*textureSize*4)??texturePixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
         texture.name = 'Procedural / ' + kind;
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -288,7 +303,7 @@ export function createProceduralTextures(usePackedAtlas=false) {
     getRoughness(kind: TextureKind) {
       let texture = roughnessCache.get(kind);
       if (!texture) {
-        texture = new THREE.DataTexture(roughnessPixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
+        texture = new THREE.DataTexture(bakedPixels('base',kind+'-roughness',textureSize*textureSize*4)??roughnessPixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
         texture.name = 'Procedural roughness / ' + kind;
         texture.colorSpace = THREE.NoColorSpace; // scalar data, not sRGB colour
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -304,7 +319,7 @@ export function createProceduralTextures(usePackedAtlas=false) {
     getNormal(kind: TextureKind) {
       let texture = normalCache.get(kind);
       if (!texture) {
-        texture = new THREE.DataTexture(normalPixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
+        texture = new THREE.DataTexture(bakedPixels('base',kind+'-normal',textureSize*textureSize*4)??normalPixels(kind), textureSize, textureSize, THREE.RGBAFormat, THREE.UnsignedByteType);
         texture.name = 'Procedural normal / ' + kind;
         texture.colorSpace = THREE.NoColorSpace;
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

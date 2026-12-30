@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishLoading } from './loading-steps';
 
 /**
  * Sector-sized meshes let Three test a tight bounding sphere against the
@@ -23,7 +24,7 @@ function configure(mesh:THREE.Mesh,source:THREE.Mesh,id:string){
 }
 
 /** Preserve every triangle, its winding, materials, normals, UVs and vertex colours. */
-function splitGeometry(source:THREE.Mesh,size:number){
+function* splitGeometry(source:THREE.Mesh,size:number){
   const original=source.geometry,p=original.getAttribute('position'),index=original.index;
   if(!p||p.count<300||Object.values(original.attributes).some(a=>!(a instanceof THREE.BufferAttribute)||a.itemSize>4))return null;
   original.computeBoundingBox();
@@ -35,6 +36,7 @@ function splitGeometry(source:THREE.Mesh,size:number){
   const attributes=Object.entries(original.attributes) as [string,THREE.BufferAttribute][];
   let materialGroup=0;
   for(let i=start;i+2<end;i+=3){
+    if(i%3072===0)yield 'A organizar setores';
     const triangle=[index?index.getX(i):i,index?index.getX(i+1):i+1,index?index.getX(i+2):i+2];
     const x=(p.getX(triangle[0])+p.getX(triangle[1])+p.getX(triangle[2]))/3;
     const z=(p.getZ(triangle[0])+p.getZ(triangle[1])+p.getZ(triangle[2]))/3;
@@ -57,6 +59,7 @@ function splitGeometry(source:THREE.Mesh,size:number){
   if(sectors.size<2)return null;
   const result=groupFor(source);
   for(const [id,cell] of sectors){
+    yield 'A organizar setores';
     const geo=new THREE.BufferGeometry();
     for(const [name,attribute] of attributes){
       const size=attribute.itemSize,values=new Float32Array(cell.vertices.size*size);
@@ -79,7 +82,7 @@ function splitGeometry(source:THREE.Mesh,size:number){
 
 /** Static placement is fixed. Dynamic LOD batches compact this same set of
  * instances; the sector's full bounds remain conservative for every subset. */
-function splitInstances(source:THREE.InstancedMesh,size:number){
+function* splitInstances(source:THREE.InstancedMesh,size:number){
   const moving=source.userData.plantKind!==undefined||source.userData.treeLOD==='high'||source.userData.treeLOD==='low'||source.userData.treeLOD==='impostor';
   const capacity=moving?source.instanceMatrix.count:source.count;
   if(capacity<8)return null;
@@ -90,6 +93,7 @@ function splitInstances(source:THREE.InstancedMesh,size:number){
     return key(matrix.elements[12],matrix.elements[14],size);
   }
   for(let i=0;i<capacity;i++){
+    if(i%256===0)yield 'A organizar setores';
     const id=instanceKey(i),items=originals.get(id)??[];items.push(i);originals.set(id,items);
   }
   if(originals.size<2)return null;
@@ -100,6 +104,7 @@ function splitInstances(source:THREE.InstancedMesh,size:number){
     if(source.instanceColor){source.getColorAt(from,color);mesh.setColorAt(target,color);}
   }
   for(const [id,items] of originals){
+    yield 'A organizar setores';
     const mesh=new THREE.InstancedMesh(source.geometry,source.material,items.length);
     configure(mesh,source,id);mesh.instanceMatrix.setUsage(moving?THREE.DynamicDrawUsage:THREE.StaticDrawUsage);
     items.forEach((from,i)=>copy(mesh,i,from));
@@ -130,7 +135,8 @@ function splitInstances(source:THREE.InstancedMesh,size:number){
   return {group:result,refresh};
 }
 
-export function sectorizeScenery(root:THREE.Object3D,size:(mesh:THREE.Mesh)=>number|undefined){
+export function sectorizeScenery(root:THREE.Object3D,size:(mesh:THREE.Mesh)=>number|undefined){return finishLoading(sectorizeScenerySteps(root,size));}
+export function* sectorizeScenerySteps(root:THREE.Object3D,size:(mesh:THREE.Mesh)=>number|undefined){
   const meshes:THREE.Mesh[]=[];root.traverse(o=>{if(o instanceof THREE.Mesh)meshes.push(o);});
   const updates:(()=>void)[]=[];
   let batches=0,sectors=0;
@@ -138,13 +144,13 @@ export function sectorizeScenery(root:THREE.Object3D,size:(mesh:THREE.Mesh)=>num
     const cell=size(mesh);if(!cell||!mesh.parent||!mesh.frustumCulled)continue;
     let group:THREE.Group|null=null;
     if(mesh instanceof THREE.InstancedMesh){
-      const result=splitInstances(mesh,cell);if(!result)continue;
+      const result=yield* splitInstances(mesh,cell);if(!result)continue;
       group=result.group;if(result.refresh)updates.push(result.refresh);
       // Logical LOD sources are no longer submitted to the renderer. Their
       // shared geometry/material stay owned by the sector meshes.
       mesh.dispose();
     }else{
-      group=splitGeometry(mesh,cell);if(!group)continue;
+      group=yield* splitGeometry(mesh,cell);if(!group)continue;
       // The original geometry was never uploaded; avoid disposing potentially
       // shared geometry used by other objects. Its CPU storage is garbage-collected.
     }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { withShaderTarget } from './shader-warmup';
 import { bakeBounds, bakedCasterHeight, type BakeBounds } from './baked-lighting';
 import { sunOffset } from './visual-theme';
 import type { AtmosphereNoise } from './atmosphere-noise';
@@ -142,6 +143,14 @@ export function createVolumetricLight(renderer: THREE.WebGLRenderer, atmosphere:
   let checked = false; let supported = true; let ready = false;
   let tier:PostProcessingTier=0;
   return {
+    *precompileSteps(){
+      if(!supported)return;
+      const previous=quad.material;
+      try{
+        yield 'A preparar luz volumétrica';quad.material=march;withShaderTarget(renderer,buffer,()=>renderer.compile(screen,screenCamera));
+        yield 'A preparar composição volumétrica';quad.material=blend;withShaderTarget(renderer,null,()=>renderer.compile(screen,screenCamera));
+      }finally{quad.material=previous;}
+    },
     setQuality(next:PostProcessingTier){tier=next;march.uniforms.raySteps.value=postProfiles[tier].raySteps;},
     setSunDirection(direction:THREE.Vector3,baseHeight=0){march.uniforms.lightDirection.value.copy(direction).normalize();march.uniforms.mistBaseHeight.value=baseHeight;},
     setMistScale(scale:number){march.uniforms.mistScale.value=THREE.MathUtils.clamp(scale,0,1.5);},

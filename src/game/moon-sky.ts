@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakedPixels } from './prebaked-textures';
 import { seededRandom } from './visual-theme';
 import { periodicNoise,fractalNoise } from './procedural-textures';
 
@@ -43,7 +44,8 @@ export function earthPixels(width=512,height=256){
  }
  return pixels;
 }
-export function createMoonSkyMaps(){
+let cachedEarthPixels:ReturnType<typeof earthPixels>|undefined;
+export function starPixels(){
  // Small, immutable textures keep the star field stable as the camera moves.
  const sw=2048,sh=1024,stars=new Uint8Array(sw*sh*4),rng=seededRandom(17003);
  for(let i=3;i<stars.length;i+=4)stars[i]=255;
@@ -56,7 +58,11 @@ export function createMoonSkyMaps(){
    stars[at]=Math.max(stars[at],value);stars[at+1]=Math.max(stars[at+1],Math.round(value*(i%5===0?.85:1)));stars[at+2]=Math.max(stars[at+2],Math.round(value*(i%5===0?.67:1)));
   }
  }
+ return stars;
+}
+export function createMoonSkyMaps(){
+ const sw=2048,sh=1024,stars=bakedPixels('sky-moon','stars',sw*sh*4)??starPixels();
  const starMap=new THREE.DataTexture(stars,sw,sh,THREE.RGBAFormat,THREE.UnsignedByteType);starMap.name='Campo estelar procedural';starMap.colorSpace=THREE.SRGBColorSpace;starMap.wrapS=THREE.RepeatWrapping;starMap.minFilter=starMap.magFilter=THREE.LinearFilter;starMap.needsUpdate=true;
- const earthMap=new THREE.DataTexture(earthPixels(),512,256,THREE.RGBAFormat,THREE.UnsignedByteType);earthMap.name='Terra procedural / continentes, mares e nuvens';earthMap.colorSpace=THREE.SRGBColorSpace;earthMap.wrapS=THREE.RepeatWrapping;earthMap.minFilter=earthMap.magFilter=THREE.LinearFilter;earthMap.needsUpdate=true;
+ const earthMap=new THREE.DataTexture(cachedEarthPixels??=bakedPixels('sky-moon','earth',512*256*4)??earthPixels(),512,256,THREE.RGBAFormat,THREE.UnsignedByteType);earthMap.name='Terra procedural / continentes, mares e nuvens';earthMap.colorSpace=THREE.SRGBColorSpace;earthMap.wrapS=THREE.RepeatWrapping;earthMap.minFilter=earthMap.magFilter=THREE.LinearFilter;earthMap.needsUpdate=true;
  return {starMap,earthMap,dispose(){starMap.dispose();earthMap.dispose();}};
 }

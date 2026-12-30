@@ -5,9 +5,11 @@ import { displaceBrush, displacementNoise } from './noise-displacement';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { textureMesh, type ProceduralTextures, type TextureKind } from './procedural-textures';
 import { treeSpecies,treeDimensions,type TreeSpecies } from './tree-geometry';
-import { createTreeLOD } from './tree-lod';
-import { addStuntVegetation } from './stunt-vegetation';
+import { createTreeLODSteps } from './tree-lod';
+import { finishLoading } from './loading-steps';
+import { addStuntVegetationSteps } from './stunt-vegetation';
 import type { AdaptiveLodTier } from './adaptive-lod';
+import { takePreparedMeadow } from './prebaked-geometry';
 
 export const stuntGroundGrid = { size: 1440, divisions: 144, centerX: 650 } as const;
 
@@ -18,13 +20,29 @@ function distanceFromCourse(x: number, z: number) {
 }
 
 /** Coherent vertex displacement in meadow areas; zero within the playable corridor. */
-export function stuntMeadowHeight(x: number, z: number) {
+function rawStuntMeadowHeight(x: number, z: number) {
   const distance=distanceFromCourse(x,z);
   const envelope = THREE.MathUtils.smoothstep(distance, 32, 70);
   const hills = .5 + .5 * displacementNoise(x * .033, 0, z * .033, 419);
   const detail = .5 + .5 * displacementNoise(x * .12, 0, z * .12, 503);
   const foothills=THREE.MathUtils.smoothstep(distance,95,260)*(6+11*(.5+.5*displacementNoise(x*.018,0,z*.018,834)));
   return -.025 + envelope * (hills * 2.2 + detail * .55) + foothills;
+}
+
+let meadowSamples:Float64Array|undefined;
+const meadowStep=stuntGroundGrid.size/stuntGroundGrid.divisions,meadowCount=stuntGroundGrid.divisions+1;
+const meadowMinX=stuntGroundGrid.centerX-stuntGroundGrid.size/2,meadowMinZ=-stuntGroundGrid.size/2;
+export function getStuntMeadowSamples(){
+ if(!meadowSamples){
+  const baked=takePreparedMeadow();meadowSamples=baked??new Float64Array(meadowCount*meadowCount);
+  if(!baked)for(let i=0;i<meadowCount;i++)for(let j=0;j<meadowCount;j++)meadowSamples[i*meadowCount+j]=rawStuntMeadowHeight(meadowMinX+i*meadowStep,meadowMinZ+j*meadowStep);
+ }
+ return meadowSamples;
+}
+export function stuntMeadowHeight(x:number,z:number){
+ const i=(x-meadowMinX)/meadowStep,j=(z-meadowMinZ)/meadowStep;
+ if(meadowSamples&&Number.isInteger(i)&&Number.isInteger(j)&&i>=0&&j>=0&&i<meadowCount&&j<meadowCount)return meadowSamples[i*meadowCount+j];
+ return rawStuntMeadowHeight(x,z);
 }
 
 /** Match the exact triangles of the decorative ground grid for planted scenery. */
@@ -42,7 +60,8 @@ export function stuntMeadowSurface(x: number, z: number) {
 }
 
 type Mountain = number[];
-export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextures, instanced: boolean, mountains: Mountain[], mobile=false) {
+export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextures, instanced: boolean, mountains: Mountain[], mobile=false) {return finishLoading(addStuntLandscapeSteps(group,textures,instanced,mountains,mobile));}
+export function* addStuntLandscapeSteps(group: THREE.Group, textures: ProceduralTextures, instanced: boolean, mountains: Mountain[], mobile=false) {
   const random = seededRandom(9402);
   const occupied: { x: number; z: number; radius: number }[] = [];
   const clear = (x: number, z: number, radius: number) =>
@@ -80,6 +99,7 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
   }
   // Alternate roadside groves and open views. Landmarks change between straights.
   for(let s=20;s<stuntLength;s+=23){
+    yield 'A distribuir árvores';
     const p=stuntPointAt(s);
     for(const side of [-1,1]){
       if(random()<.22)continue;
@@ -88,6 +108,7 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
     }
   }
   for(let i=0;i<800&&occupied.length<202;i++){
+    if(i%32===0)yield 'A distribuir árvores';
     const x=385+random()*530,z=-282+random()*564;
     tree(x,z,Math.floor(random()*4));
   }
@@ -113,12 +134,12 @@ export function addStuntLandscape(group: THREE.Group, textures: ProceduralTextur
       put(scrub,x,stuntMeadowSurface(x,z)+radius*.25,z,radius,radius*.58,radius,random()*6.28,choice(greens));
     }
   }
-  const updateTrees=createTreeLOD(group,textures,instanced,trees,'summer',mobile);
+  const updateTrees=yield* createTreeLODSteps(group,textures,instanced,trees,'summer',mobile);
   batch('Matos baixos',displaceBrush(new THREE.IcosahedronGeometry(1,0),.24,620),scrub,'foliage',1.2);
   batch('Blocos de granito',displaceBrush(new THREE.IcosahedronGeometry(1,1),.32,905),granite,'stone',1.6);
   batch('Lajes de xisto',displaceBrush(new THREE.DodecahedronGeometry(1,0),.26,918),slate,'stone',1.6);
   batch('Arenito erodido',displaceBrush(new THREE.IcosahedronGeometry(1,1),.38,967),sandstone,'stone',1.5);
-  const updateVegetation=addStuntVegetation(group,textures,instanced,mountains,occupied,stuntMeadowSurface,mobile);
+  const updateVegetation=yield* addStuntVegetationSteps(group,textures,instanced,mountains,occupied,stuntMeadowSurface,mobile);
   return (position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{updateTrees(position,reduced,quality);updateVegetation(position,reduced,quality);};
 }
 

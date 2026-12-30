@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { compileShaderSteps,shaderObjects,withShaderTarget } from './shader-warmup';
 import { createVolumetricLight, volumetricSettings } from './volumetric-light';
 import type { AtmosphereNoise } from './atmosphere-noise';
 import { billboardVertexShader } from './tree-impostor';
@@ -211,6 +212,19 @@ export function createBloom(renderer: THREE.WebGLRenderer, reflection: THREE.Obj
   }
 
   return {
+    *precompileSteps(roots:readonly THREE.Object3D[],camera:THREE.Camera,lights:THREE.Scene){
+      if(!enabled||!supported)return;
+      yield* compileShaderSteps(renderer,camera,lights,shaderObjects(roots),mask,'A preparar máscara bloom',object=>{
+        if(object===reflection||object.userData.isGhostVehicle||object.userData.isSurfaceParticle||object.userData.isRainParticle||object.userData.isWetShore||object.userData.isSky||!(object instanceof THREE.Mesh))return;
+        return Array.isArray(object.material)?object.material.map(maskMaterial):maskMaterial(object.material);
+      });
+      const previous=quad.material;
+      try{
+        yield 'A preparar bloom';quad.material=blur;withShaderTarget(renderer,scratch,()=>renderer.compile(screen,screenCamera));
+        yield 'A preparar composição bloom';quad.material=composite;withShaderTarget(renderer,null,()=>renderer.compile(screen,screenCamera));
+        yield* volume.precompileSteps();
+      }finally{quad.material=previous;}
+    },
     resize,
     setQuality(next:PostProcessingTier){tier=next;volume.setQuality(next);},
     setReduced(reduced: boolean) { enabled = !reduced; },

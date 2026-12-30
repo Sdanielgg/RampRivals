@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakedPixels } from './prebaked-textures';
 
 export const gradingSettings = {
   size: 32, columns: 8, rows: 4, contrast: .24, saturation: 1.10,
@@ -27,7 +28,7 @@ export function gradeColor(r: number, g: number, b: number): RGB {
 }
 
 /** Store a 32³ RGB colour cube in 8 by 4 tiles. One small, generated RGBA8 texture. */
-export function createColorGradingLut() {
+export function colorGradingPixels() {
   const { size, columns, rows } = gradingSettings;
   const width = size * columns; const height = size * rows;
   const pixels = new Uint8Array(width * height * 4);
@@ -38,6 +39,11 @@ export function createColorGradingLut() {
     for (let channel = 0; channel < 3; channel++) pixels[index + channel] = Math.round(colour[channel] * 255);
     pixels[index + 3] = 255;
   }
+  return pixels;
+}
+export function createColorGradingLut(){
+  const {size,columns,rows}=gradingSettings,width=size*columns,height=size*rows;
+  const pixels=bakedPixels('base','grading',width*height*4)??colorGradingPixels();
   const texture = new THREE.DataTexture(pixels, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
   texture.name = 'Ramp Rivals / Cinematic colour LUT';
   // RGB values represent already tone-mapped display-space colours, not linear lighting.

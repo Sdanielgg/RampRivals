@@ -1,12 +1,16 @@
 import * as THREE from 'three';
+import { bakedPixels } from './prebaked-textures';
+import { finishLoading } from './loading-steps';
 import { cityBounds,cityBuildings,cityLightSources } from './city-course';
 import { cityTrees,cityTerraceLights } from './city-streets';
 
 const size=512;
 type CityPixels={light:Uint8Array<ArrayBuffer>;ao:Uint8Array<ArrayBuffer>};
 let cached:CityPixels|undefined;
-function bakeCity():CityPixels{
+function* bakeCity(){
   if(cached)return cached;
+  const lightBake=bakedPixels('city','light',size*size*4),aoBake=bakedPixels('city','ao',size*size*4);
+  if(lightBake&&aoBake)return cached={light:lightBake,ao:aoBake};
   const w=cityBounds.maxX-cityBounds.minX,h=cityBounds.maxZ-cityBounds.minZ;
   const values=new Float32Array(size*size*3),ao=new Uint8Array(size*size*4);
   for(let i=0;i<size*size;i++){values[i*3]=.035;values[i*3+1]=.045;values[i*3+2]=.065;ao.set([255,255,0,255],i*4);}
@@ -16,6 +20,7 @@ function bakeCity():CityPixels{
     for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++)f(j*size+i,cityBounds.minX+(i+.5)*w/size,cityBounds.minZ+(j+.5)*h/size);
   }
   for(const light of [...cityLightSources,...cityTerraceLights]){
+    yield 'A preparar iluminação urbana';
     const color=new THREE.Color(light.color),radius=light.strength>100?29:18;
     region(light.x,light.z,radius,radius,(i,x,z)=>{
       const d=Math.hypot(x-light.x,z-light.z);if(d>=radius)return;
@@ -32,8 +37,9 @@ function bakeCity():CityPixels{
   for(let i=0;i<size*size;i++){light.set([Math.round(Math.min(1,values[i*3])*255),Math.round(Math.min(1,values[i*3+1])*255),Math.round(Math.min(1,values[i*3+2])*255),255],i*4);}
   cached={light,ao};return cached;
 }
-export function createCityLighting(){
-  const data=bakeCity();
+export function createCityLighting(){return finishLoading(createCityLightingSteps());}
+export function* createCityLightingSteps(){
+  const data=yield* bakeCity();
   const map=(pixels:Uint8Array<ArrayBuffer>,name:string)=>{
     const m=new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat,THREE.UnsignedByteType);m.name=name;m.colorSpace=THREE.NoColorSpace;m.channel=1;
     m.userData.bakeBounds=cityBounds;m.minFilter=m.magFilter=THREE.LinearFilter;m.needsUpdate=true;return m;

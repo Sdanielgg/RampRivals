@@ -1,5 +1,5 @@
 import { AABB, Quaternion, RaycastResult, RaycastVehicle, Vec3, type WheelInfo } from 'cannon-es';
-import { beginTerrainRayBatch } from './heightfield-ray-bounds';
+import { beginTerrainRayBatch,terrainRayMayImprove } from './heightfield-ray-bounds';
 
 // Sweep the lower tyre contour along the suspension axis. A centre ray alone
 // misses the uphill shoulder and lets the tyre cut into banks and small crests.
@@ -62,6 +62,9 @@ export class TerrainVehicle extends RaycastVehicle {
           origin.z + this.axle.z * across + this.rolling.z * along);
         wheel.directionWorld.scale(maxLength + down, this.target);
         this.target.vadd(this.source, this.target);
+        // Once a tread sample supplies a valid length, skip a later one only
+        // when the cached colliders prove it cannot produce a closer result.
+        if(!terrainRayMayImprove(this.world!,this.source,this.target,length+down))continue;
         this.probe.reset();
         this.world!.raycastClosest(this.source,this.target,{skipBackfaces:true,collisionFilterGroup:this.chassisBody.collisionFilterGroup,collisionFilterMask:this.chassisBody.collisionFilterMask},this.probe);
         if (!this.probe.body || this.probe.hitNormalWorld.dot(wheel.directionWorld) >= -0.1) continue;

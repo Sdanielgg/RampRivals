@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { bakedSurfaceTile,bakedSurfaceAtlas } from './prebaked-textures';
 import { periodicNoise,fractalNoise,textureSize } from './procedural-textures';
-import { bindSurfaceAtlas,createSurfaceAtlas,packSurfaceAtlas,type SurfaceAtlas } from './surface-atlas';
+import { bindSurfaceAtlas,createSurfaceAtlas,packSurfaceAtlas,packSurfaceAtlasSteps,type SurfaceAtlas } from './surface-atlas';
 
 export const cityTextureKinds=['wetAsphalt','paving','granite','brick','stone','panels','plaster','roadPaint','steel'] as const;
 export type CityTextureKind=typeof cityTextureKinds[number];
@@ -87,15 +88,15 @@ export function citySurfacePixels(kind:CityTextureKind){
   const color=new Uint8Array(length),roughness=new Uint8Array(length),normal=new Uint8Array(length),height=new Float32Array(size*size);
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const s=sampleCitySurface(kind,(x+.5)/size,(y+.5)/size),i=(y*size+x)*4;
-    color.set([byte(s.color),byte(s.color),byte(s.color),255],i);
-    roughness.set([byte(s.roughness),byte(s.roughness),byte(s.roughness),255],i);height[y*size+x]=s.height;
+    color[i]=color[i+1]=color[i+2]=byte(s.color);color[i+3]=255;
+    roughness[i]=roughness[i+1]=roughness[i+2]=byte(s.roughness);roughness[i+3]=255;height[y*size+x]=s.height;
   }
   const h=(x:number,y:number)=>height[((y+size)%size)*size+(x+size)%size];
   const relief=kind==='wetAsphalt'?.006:kind==='brick'||kind==='paving'||kind==='stone'?.014:kind==='panels'?.008:.0045;
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const nx=(h(x-1,y)-h(x+1,y))*size*relief*.5,ny=(h(x,y-1)-h(x,y+1))*size*relief*.5;
     const d=1/Math.hypot(nx,ny,1),i=(y*size+x)*4;
-    normal.set([byte(nx*d*.5+.5),byte(ny*d*.5+.5),byte(d*.5+.5),255],i);
+    normal[i]=byte(nx*d*.5+.5);normal[i+1]=byte(ny*d*.5+.5);normal[i+2]=byte(d*.5+.5);normal[i+3]=255;
   }
   return {color,roughness,normal};
 }
@@ -103,6 +104,11 @@ export function citySurfacePixels(kind:CityTextureKind){
 type Pixels=ReturnType<typeof citySurfacePixels>;
 let cachedPixels:Pixels[]|undefined;
 let packed:ReturnType<typeof packSurfaceAtlas>|undefined;
+export function* prepareCitySurfaceTextures(useAtlas:boolean){
+ if(useAtlas){packed??=bakedSurfaceAtlas('city');if(packed)return;}
+ if(!cachedPixels){const values:Pixels[]=[];for(const kind of cityTextureKinds){yield 'A preparar texturas urbanas';values.push(bakedSurfaceTile('city',kind,textureSize)??citySurfacePixels(kind));}cachedPixels??=values;}
+ if(useAtlas&&!packed)packed??=yield* packSurfaceAtlasSteps(cachedPixels);
+}
 
 /** World metre UVs for meshes, with the matching instance projection on the GPU. */
 export function projectCityUV(geometry:THREE.BufferGeometry,tile:number){
@@ -142,10 +148,11 @@ function instanceUV(material:THREE.MeshStandardMaterial,tile:number){
 }
 
 export function createCitySurfaceMaps(useAtlas:boolean){
-  cachedPixels??=cityTextureKinds.map(citySurfacePixels);
+  if(useAtlas)packed??=bakedSurfaceAtlas('city');
+  if(!useAtlas||!packed)cachedPixels??=cityTextureKinds.map(kind=>bakedSurfaceTile('city',kind,textureSize)??citySurfacePixels(kind));
   let atlas:SurfaceAtlas|undefined;
   const fallback=new Map<CityTextureKind,{color:THREE.DataTexture;roughness:THREE.DataTexture;normal:THREE.DataTexture}>();
-  if(useAtlas){packed??=packSurfaceAtlas(cachedPixels);atlas=createSurfaceAtlas(packed);atlas.texture.name='Cidade Neon / packed procedural surfaces';}
+  if(useAtlas){packed??=packSurfaceAtlas(cachedPixels!);atlas=createSurfaceAtlas(packed);atlas.texture.name='Cidade Neon / packed procedural surfaces';}
   function maps(kind:CityTextureKind){
     let result=fallback.get(kind);
     if(!result){

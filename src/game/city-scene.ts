@@ -1,11 +1,12 @@
 
 import * as THREE from 'three';
 import { cityCourse,cityLength,cityGates,cityJumps,cityRoadSamples,cityPointAt,cityHeightAt,cityHalfRoad,cityTileSize,cityTerrains,cityStreetX,cityStreetZ,citySidewalks,cityCurves,cityBounds,cityBuildings,cityBarriers,cityIntersections,citySigns,cityStreetLamps,cityLightSources } from './city-course';
-import { createCityLighting } from './city-lighting';
+import { createCityLightingSteps } from './city-lighting';
+import { finishLoading } from './loading-steps';
 import { createCityLightPool } from './city-light-pool';
 import { createCityRain } from './city-rain';
-import { createCitySurfaceMaps,type CityTextureKind } from './city-surface-textures';
-import { addCityStreets } from './city-street-decor';
+import { createCitySurfaceMaps,prepareCitySurfaceTextures,type CityTextureKind } from './city-surface-textures';
+import { addCityStreetSteps } from './city-street-decor';
 import { cityPavementHeight,cityTerraceLights } from './city-streets';
 import { PaintedMesh,seededRandom } from './visual-theme';
 import { createInstancedBatch,type StaticInstance } from './gpu-instancing';
@@ -13,15 +14,19 @@ import type { ProceduralTextures } from './procedural-textures';
 import { emissiveMaterial,glowSprite,setGlowActive } from './emissive';
 import { blockLabel } from './block-label';
 import { batchModel } from './trail-models';
-import { sectorizeScenery } from './spatial-culling';
+import { sectorizeScenerySteps } from './spatial-culling';
 import { createMobileCityBatches } from './mobile-city-batches';
 import { collectOcclusionCandidates,createOcclusionCulling } from './occlusion-culling';
+import { bakedMesh,bakedParts } from './prebaked-geometry';
 
 type P=[number,number,number];
-export function createCityScene(textures:ProceduralTextures,instanced:boolean,mobile=false){
+export function createCityScene(textures:ProceduralTextures,instanced:boolean,mobile=false){return finishLoading(createCitySceneSteps(textures,instanced,mobile));}
+export function* createCitySceneSteps(textures:ProceduralTextures,instanced:boolean,mobile=false){
   const group=new THREE.Group();group.name=cityCourse.name;group.visible=false;
-  const lighting=createCityLighting();
-  const surfaceMaps=createCitySurfaceMaps(!!textures.getSurfaceAtlas());
+  const lighting=yield* createCityLightingSteps();
+  const useAtlas=!!textures.getSurfaceAtlas();yield* prepareCitySurfaceTextures(useAtlas);
+  const surfaceMaps=createCitySurfaceMaps(useAtlas);
+  yield 'A construir ruas';
   function surface(geometry:THREE.BufferGeometry,material:THREE.MeshStandardMaterial,name:string,kind:CityTextureKind){
     const mesh=new THREE.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;mesh.userData.citySector=true;
     surfaceMaps.apply(mesh,kind);lighting.apply(mesh);group.add(mesh);return mesh;
@@ -30,11 +35,13 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
   base.rotateX(-Math.PI/2);base.translate((cityBounds.maxX+cityBounds.minX)/2,-.02,(cityBounds.maxZ+cityBounds.minZ)/2);
   surface(base,new THREE.MeshStandardMaterial({color:'#32383f',roughness:.98}),'Cidade / base','plaster');
   // Full street grid, not a racetrack floating on a city image.
-  const grid=new PaintedMesh(),sidewalks=new PaintedMesh(),curbs=new PaintedMesh(),paint=new PaintedMesh(),cube=new THREE.BoxGeometry(1,1,1);
+  const cube=new THREE.BoxGeometry(1,1,1);
+  const streets=bakedParts('city','streets',mobile,()=>{
+  const grid=new PaintedMesh(),sidewalks=new PaintedMesh(),curbs=new PaintedMesh(),paint=new PaintedMesh();
   const roadW=cityHalfRoad*2+1.6;
   for(const x of cityStreetX)grid.primitive(cube,[x,-.035,0],[roadW,.09,cityBounds.maxZ-cityBounds.minZ],'#39454e');
   for(const z of cityStreetZ)grid.primitive(cube,[(cityBounds.minX+cityBounds.maxX)/2,-.034,z],[cityBounds.maxX-cityBounds.minX,.09,roadW],'#39454e');
-  const gridMesh=grid.mesh('Rede de ruas');(gridMesh.material as THREE.MeshStandardMaterial).roughness=.60;surface(gridMesh.geometry,gridMesh.material as THREE.MeshStandardMaterial,gridMesh.name,'wetAsphalt');
+  const gridMesh=grid.mesh('Rede de ruas');
   const minX=cityStreetX[0],maxX=cityStreetX.at(-1)!,minZ=cityStreetZ[0],maxZ=cityStreetZ.at(-1)!;
   // Wider continuous pavement meets the real inner curve, without any road
   // surface being covered by a rectangular sidewalk or an invisible corner.
@@ -55,8 +62,8 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
       curbs.triangle(aa,c,bb,'#aaa9a1');curbs.triangle(c,d,bb,'#aaa9a1');
     }
   });
-  const sidewalk=sidewalks.mesh('Passeios e quarteirões');surface(sidewalk.geometry,sidewalk.material as THREE.MeshStandardMaterial,sidewalk.name,'paving');
-  const curb=curbs.mesh('Lancis de granito');surface(curb.geometry,curb.material as THREE.MeshStandardMaterial,curb.name,'granite');
+  const sidewalk=sidewalks.mesh('Passeios e quarteirões');
+  const curb=curbs.mesh('Lancis de granito');
   // Lane dashes and crosswalks on cross streets; the raised race ribbon covers them.
   for(const x of cityStreetX){
     for(let z=minZ+18;z<maxZ-16;z+=9){
@@ -72,8 +79,19 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     }
     for(const x of cityStreetX)for(const d of [-1,1])for(let i=-4;i<=4;i++)paint.primitive(cube,[x+d*12,.030,z+i*1.65],[2.1,.008,.78],'#bfc4cb');
   }
-  const roadPaint=paint.mesh('Marcas e passadeiras das ruas');surface(roadPaint.geometry,roadPaint.material as THREE.MeshStandardMaterial,roadPaint.name,'roadPaint');
+  const roadPaint=paint.mesh('Marcas e passadeiras das ruas');
+  const records=[gridMesh,sidewalk,curb,roadPaint];for(const m of records)m.material.dispose();
+  return {grid:[gridMesh.geometry],sidewalk:[sidewalk.geometry],curb:[curb.geometry],paint:[roadPaint.geometry]};
+  });
+  yield 'A preparar passeios';
+  const painted=(roughness=1)=>new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness,side:THREE.DoubleSide});
+  surface(streets.grid[0],painted(.60),'Rede de ruas','wetAsphalt');
+  surface(streets.sidewalk[0],painted(),'Passeios e quarteirões','paving');
+  surface(streets.curb[0],painted(),'Lancis de granito','granite');
+  surface(streets.paint[0],painted(),'Marcas e passadeiras das ruas','roadPaint');
   // Heightfield triangles under the ramps match Cannon exactly.
+  yield 'A construir rampas';
+  const groundGeo=bakedMesh('city','ramps',mobile,()=>{
   const groundPositions:number[]=[],groundIndices:number[]=[];
   for(const tile of cityTerrains){
     const base=groundPositions.length/3;
@@ -82,9 +100,11 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
       if(x<cityTileSize&&z<cityTileSize){const a=base+x*(cityTileSize+1)+z,b=a+cityTileSize+1;groundIndices.push(a,b,a+1,b,b+1,a+1);}
     }
   }
-  const groundGeo=new THREE.BufferGeometry();groundGeo.setAttribute('position',new THREE.Float32BufferAttribute(groundPositions,3));groundGeo.setIndex(groundIndices);groundGeo.computeVertexNormals();
+  const groundGeo=new THREE.BufferGeometry();groundGeo.setAttribute('position',new THREE.Float32BufferAttribute(groundPositions,3));groundGeo.setIndex(groundIndices);groundGeo.computeVertexNormals();return groundGeo;
+  });
   surface(groundGeo,new THREE.MeshStandardMaterial({color:'#3c4651',roughness:.76,side:THREE.DoubleSide}),'Rampas urbanas','wetAsphalt');
   function ribbon(name:string,lo:number,hi:number,lift:number,cols:number,mat:THREE.MeshStandardMaterial,kind:CityTextureKind='wetAsphalt'){
+    const geo=bakedMesh('city',name,mobile,()=>{
     const verts:number[]=[],indices:number[]=[];
     for(let i=0;i<=cityRoadSamples.length;i++){
       const p=cityRoadSamples[i%cityRoadSamples.length];
@@ -94,10 +114,12 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
         if(i<cityRoadSamples.length&&j<cols){const a=i*(cols+1)+j,b=a+cols+1;indices.push(a,a+1,b,a+1,b+1,b);}
       }
     }
-    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));geo.setIndex(indices);geo.computeVertexNormals();
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));geo.setIndex(indices);geo.computeVertexNormals();return geo;
+    });
     return surface(geo,mat,name,kind);
   }
   // Moderately glossy asphalt catches real street lights and headlights.
+  yield 'A preparar pista';
   ribbon('Pista Cidade Néon',-cityHalfRoad,cityHalfRoad,.043,18,new THREE.MeshStandardMaterial({color:'#535d69',roughness:.49,metalness:.12,side:THREE.DoubleSide}));
   ribbon('Limite esquerda',-9,-8.81,.061,1,new THREE.MeshStandardMaterial({color:'#cfb65f',roughness:.87,side:THREE.DoubleSide}),'roadPaint');
   ribbon('Limite direita',8.81,9,.061,1,new THREE.MeshStandardMaterial({color:'#cfb65f',roughness:.87,side:THREE.DoubleSide}),'roadPaint');
@@ -138,6 +160,7 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     item(kind,x,y,z,w,h,d,color,axis===0?Math.PI/2:0);
   }
   for(const b of cityBuildings){
+    yield 'A construir edifícios';
     const random=seededRandom(b.seed);
     const wallKind=['wallsBrick','wallsStone','wallsPanels','wallsPlaster'][b.style];
     const palette=['#987363','#96928b','#728499','#8a9297'];
@@ -181,6 +204,7 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
   }
   // Streetlights, bent lamp arms, traffic signals, bins and bollards.
   for(const l of cityStreetLamps){
+    yield 'A preparar iluminação das ruas';
     const gx=cityStreetX.reduce((a,b)=>Math.abs(a-l.x)<Math.abs(b-l.x)?a:b),gz=cityStreetZ.reduce((a,b)=>Math.abs(a-l.z)<Math.abs(b-l.z)?a:b);
     const axis=Math.abs(l.x-gx)<Math.abs(l.z-gz)?0:1,s=axis===0?Math.sign(l.x-gx):Math.sign(l.z-gz);
     const px=l.x+(axis===0?s*2.15:0),pz=l.z+(axis===1?s*2.15:0),y=cityHeightAt(px,pz);
@@ -198,8 +222,9 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
       item('warmLamp',b.x+dx,b.y+.24,b.z+dz,.47,.12,.58,'#ecd976',b.yaw);
     }
   }
-  function emitBatch(name:string,items:StaticInstance[],materialType:CityTextureKind|null,emission?:string,intensity=0){
+  function* emitBatch(name:string,items:StaticInstance[],materialType:CityTextureKind|null,emission?:string,intensity=0){
     if(!items.length)return;
+    yield 'A agrupar edifícios e mobiliário';
     const isWindow=['Caixilharia escura','Janelas quentes','Janelas frias','Lojas','Lojas quentes','Lojas fechadas'].includes(name);
     const geometry=isWindow?new THREE.PlaneGeometry(1,1):new THREE.BoxGeometry(1,1,1);
     let mesh:THREE.Mesh;
@@ -211,16 +236,16 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     mesh.castShadow=false;mesh.receiveShadow=true;mesh.userData.citySector=true;mesh.userData.cityScenery=!name.startsWith('Edifícios');
     group.add(mesh);
   }
-  emitBatch('Edifícios distantes e coberturas',batches.walls,'plaster');
-  emitBatch('Edifícios de tijolo',batches.wallsBrick,'brick');emitBatch('Edifícios de pedra',batches.wallsStone,'stone');
-  emitBatch('Edifícios de painéis modernos',batches.wallsPanels,'panels');emitBatch('Edifícios de reboco',batches.wallsPlaster,'plaster');
-  emitBatch('Cornijas e balcões',batches.trim,'granite');
-  emitBatch('Caixilharia escura',batches.darkWindow,null);emitBatch('Janelas quentes',batches.warmWindow,null,'#ffc980',.77);
-  emitBatch('Janelas frias',batches.coolWindow,null,'#8dcfff',.62);emitBatch('Lojas',batches.shopGlass,null,'#7aa7d9',.21);emitBatch('Lojas quentes',batches.shopWarm,null,'#ffc386',.37);emitBatch('Lojas fechadas',batches.shopDark,null,'#456682',.065);
-  emitBatch('Postes metálicos',batches.metal,'steel');emitBatch('Candeeiros quentes',batches.warmLamp,null,'#ffc36d',1.8);
-  emitBatch('Candeeiros frios',batches.coolLamp,null,'#b4e7ff',1.7);emitBatch('Semáforos vermelhos',batches.redLamp,null,'#fb5146',1.0);
-  emitBatch('Semáforos verdes',batches.greenLamp,null,'#31edb0',.85);emitBatch('Barreiras de cruzamentos',batches.barriers,'granite');
-  emitBatch('Mobiliário urbano',batches.furniture,'steel');
+  yield* emitBatch('Edifícios distantes e coberturas',batches.walls,'plaster');
+  yield* emitBatch('Edifícios de tijolo',batches.wallsBrick,'brick');yield* emitBatch('Edifícios de pedra',batches.wallsStone,'stone');
+  yield* emitBatch('Edifícios de painéis modernos',batches.wallsPanels,'panels');yield* emitBatch('Edifícios de reboco',batches.wallsPlaster,'plaster');
+  yield* emitBatch('Cornijas e balcões',batches.trim,'granite');
+  yield* emitBatch('Caixilharia escura',batches.darkWindow,null);yield* emitBatch('Janelas quentes',batches.warmWindow,null,'#ffc980',.77);
+  yield* emitBatch('Janelas frias',batches.coolWindow,null,'#8dcfff',.62);yield* emitBatch('Lojas',batches.shopGlass,null,'#7aa7d9',.21);yield* emitBatch('Lojas quentes',batches.shopWarm,null,'#ffc386',.37);yield* emitBatch('Lojas fechadas',batches.shopDark,null,'#456682',.065);
+  yield* emitBatch('Postes metálicos',batches.metal,'steel');yield* emitBatch('Candeeiros quentes',batches.warmLamp,null,'#ffc36d',1.8);
+  yield* emitBatch('Candeeiros frios',batches.coolLamp,null,'#b4e7ff',1.7);yield* emitBatch('Semáforos vermelhos',batches.redLamp,null,'#fb5146',1.0);
+  yield* emitBatch('Semáforos verdes',batches.greenLamp,null,'#31edb0',.85);yield* emitBatch('Barreiras de cruzamentos',batches.barriers,'granite');
+  yield* emitBatch('Mobiliário urbano',batches.furniture,'steel');
   const neonMaterials=new Map<string,THREE.MeshStandardMaterial>();
   function neon(color:string){if(!neonMaterials.has(color))neonMaterials.set(color,emissiveMaterial(color,2.65));return neonMaterials.get(color)!;}
   const signBack=new THREE.MeshStandardMaterial({color:'#141c28',metalness:.25,roughness:.58});
@@ -238,6 +263,7 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     }
   }
   for(const s of citySigns){
+    yield 'A preparar letreiros néon';
     const sign=new THREE.Group();sign.position.set(s.x,s.y,s.z);sign.rotation.y=s.yaw;
     if(mobile){const id=Math.floor(s.x/210)+':'+Math.floor(s.z/210);let cell=signCells.get(id);if(!cell){cell=new THREE.Group();cell.name='Mobile neon / '+id;signCells.set(id,cell);group.add(cell);}cell.add(sign);}
     else group.add(sign);
@@ -256,6 +282,7 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     if(!mobile){batchModel(sign,true);sign.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});}
   }
   for(const [id,cell] of signCells){
+    yield 'A preparar letreiros néon';
     batchModel(cell,true);cell.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.userData.cityScenery=true;o.userData.spatialSector=id;}});
   }
   // Finish gantry spans the start street. It is safely clear of the common chassis.
@@ -282,10 +309,11 @@ export function createCityScene(textures:ProceduralTextures,instanced:boolean,mo
     const gate=cityGates[index];halos.forEach((halo,i)=>{const s=i===0?-1:1;setGlowActive(halo,!finished,textures);halo.position.set(gate.x+gate.nx*9.2*s,cityHeightAt(gate.x,gate.z)+3.5,gate.z+gate.nz*9.2*s);});
   }
   // Independent per-camera sector bounds; only decorative batches can be occluded.
-  const updateTrees=addCityStreets(group,textures,instanced,mobile);
+  const updateTrees=yield* addCityStreetSteps(group,textures,instanced,mobile);
+  yield 'A organizar cidade';
   const updateMobile=mobile&&instanced?createMobileCityBatches(group):null;
   const updateLandscape:typeof updateTrees=(camera,reduced,tier)=>{updateTrees(camera,reduced,tier);updateMobile?.(camera);};
-  const sectors=sectorizeScenery(group,mesh=>mesh.userData.mobileCompact?undefined:mesh.userData.treeLOD!==undefined?(mobile?210:128):mesh.userData.cityFurniture?(mobile?280:175):mesh.userData.citySector?(mobile?210:115):undefined);
+  const sectors=yield* sectorizeScenerySteps(group,mesh=>mesh.geometry.userData.terrainStream?.kind==='city-paint'||mesh.userData.mobileCompact?undefined:mesh.userData.treeLOD!==undefined?(mobile?210:128):mesh.userData.cityFurniture?(mobile?280:175):mesh.userData.citySector?(mobile?210:115):undefined);
   group.updateMatrixWorld(true);
   const occluders=cityBuildings.map(b=>{
     const component=new THREE.Box3(new THREE.Vector3(b.x-b.width/2,0,b.z-b.depth/2),new THREE.Vector3(b.x+b.width/2,b.height,b.z+b.depth/2));

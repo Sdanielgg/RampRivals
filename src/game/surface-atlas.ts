@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishLoading } from './loading-steps';
 
 export const surfaceAtlasLayout={size:512,tile:128,padding:16,stride:160,columns:3,safeMip:4} as const;
 type TilePixels={color:Uint8Array;roughness:Uint8Array;normal:Uint8Array};
@@ -9,7 +10,9 @@ type AtlasTile={offset:THREE.Vector2;average:THREE.Vector4};
  * Positive normal Z is reconstructed by the shader, keeping all nine
  * procedural surfaces in one sampler rather than 27 independent maps.
  */
-export function packSurfaceAtlas(tiles:readonly TilePixels[]){
+export function packSurfaceAtlas(tiles:readonly TilePixels[]){return finishLoading(packSurfaceAtlasSteps(tiles));}
+export function* packSurfaceAtlasSteps(tiles:readonly TilePixels[]){
+  yield 'A organizar texturas';
   const {size,tile,padding,stride,columns,safeMip}=surfaceAtlasLayout;
   if(tiles.length!==9)throw new Error('Expected nine procedural surfaces');
   const linear=(v:number)=>Math.round(255*(((v/255+.055)/1.055)**2.4));
@@ -29,17 +32,19 @@ export function packSurfaceAtlas(tiles:readonly TilePixels[]){
   });
   const mips:Mip[]=[];
   for(let level=0;level<=Math.log2(size);level++){
+    yield 'A organizar texturas';
     const width=size>>level,data=new Uint8Array(width*width*4);
     if(level<=safeMip){
       const n=tile>>level,g=padding>>level,pitch=stride>>level;
       for(let i=0;i<packed.length;i++){
+        yield 'A organizar texturas';
         const sx=i%columns*pitch,sy=Math.floor(i/columns)*pitch,src=packed[i];
         // Periodic gutters, including corners. Every mip is independently
         // downsampled before packing; filtering cannot mix adjacent materials.
         for(let y=-g;y<n+g;y++)for(let x=-g;x<n+g;x++){
           const from=(((y+n)%n)*n+(x+n)%n)*4;
           const to=((sy+g+y)*width+sx+g+x)*4;
-          data.set(src.subarray(from,from+4),to);
+          data[to]=src[from];data[to+1]=src[from+1];data[to+2]=src[from+2];data[to+3]=src[from+3];
         }
       }
       if(level<safeMip)packed=packed.map(src=>{

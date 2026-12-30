@@ -46,8 +46,8 @@ class TreeBuilder {
 }
 
 /** Flared roots, tapered curved trunk and actual bark ridges in the mesh. */
-function trunkGeometry(height:number,radius:number,seed:number,high:boolean){
-  const sides=high?18:8, rings=high?20:8;
+function trunkGeometry(height:number,radius:number,seed:number,high:boolean,compact=false){
+  const sides=high?18:compact?6:8, rings=high?20:compact?6:8;
   const positions:number[]=[],indices:number[]=[];
   for(let i=0;i<=rings;i++){
     const t=i/rings, y=t*height;
@@ -65,24 +65,24 @@ function trunkGeometry(height:number,radius:number,seed:number,high:boolean){
   return geo;
 }
 
-function branch(builder:TreeBuilder,from:Point,to:Point,r:number,color:THREE.Color,seed:number,high:boolean,pale=false){
+function branch(builder:TreeBuilder,from:Point,to:Point,r:number,color:THREE.Color,seed:number,high:boolean,pale=false,compact=false){
   const a=new THREE.Vector3(...from),b=new THREE.Vector3(...to),direction=b.clone().sub(a);
-  const geo=new THREE.CylinderGeometry(r*.22,r,direction.length(),high?12:6,high?3:1);
+  const geo=new THREE.CylinderGeometry(r*.22,r,direction.length(),high?12:compact?5:6,high?3:1);
   geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,direction.clone().normalize()));
   geo.translate(...a.add(b).multiplyScalar(.5).toArray());
   builder.append(geo,color,seed,true,pale);
 }
 
-function lobe(builder:TreeBuilder,center:Point,scale:Point,yaw:number,color:THREE.Color,seed:number,high:boolean,conifer=false){
+function lobe(builder:TreeBuilder,center:Point,scale:Point,yaw:number,color:THREE.Color,seed:number,high:boolean,conifer=false,compact=false){
   // Indexed tessellated spheres have continuous curvature; displacement produces
   // an irregular, leafy silhouette rather than a solid geometric ball.
-  const geo=displaceBrush(new THREE.SphereGeometry(1,high?(conifer?16:20):8,high?(conifer?10:12):4),conifer?.28:.34,seed);
+  const geo=displaceBrush(new THREE.SphereGeometry(1,high?(conifer?16:20):compact?6:8,high?(conifer?10:12):compact?3:4),conifer?.28:.34,seed);
   geo.scale(...scale);geo.rotateY(-yaw);geo.translate(...center);
   builder.append(geo,color,seed);
 }
 
 export type TreeSeason='summer'|'autumn';
-export function createTreeGeometry(species:TreeSpecies,high:boolean,season:TreeSeason='summer'){
+export function createTreeGeometry(species:TreeSpecies,high:boolean,season:TreeSeason='summer',compact=false){
   const wood=new TreeBuilder(),leaves=new TreeBuilder();
   const seed=610+treeSpecies.indexOf(species)*113,rand=seededRandom(seed);
   const pale=species==='birch';
@@ -94,11 +94,11 @@ export function createTreeGeometry(species:TreeSpecies,high:boolean,season:TreeS
   const green=()=>palette[Math.floor(rand()*palette.length)];
   let part=0;const next=()=>seed+part++*17;
   const tip=(a:number,r:number,y:number):Point=>[Math.cos(a)*r,y,Math.sin(a)*r];
-  const foliage=(center:Point,scale:Point,angle:number,conifer=false)=>lobe(leaves,center,scale,angle,green(),next(),high,conifer);
-  const limb=(from:Point,to:Point,r:number)=>branch(wood,from,to,r,bark,next(),high,pale);
+  const foliage=(center:Point,scale:Point,angle:number,conifer=false)=>lobe(leaves,center,scale,angle,green(),next(),high,conifer,compact);
+  const limb=(from:Point,to:Point,r:number)=>branch(wood,from,to,r,bark,next(),high,pale,compact);
   const height=species==='pine'?.98:species==='oak'?.70:species==='birch'?.96:.92;
   const radius=species==='oak'?.052:species==='pine'?.030:species==='birch'?.024:.025;
-  wood.append(trunkGeometry(height,radius,seed,high),bark,seed,true,pale);
+  wood.append(trunkGeometry(height,radius,seed,high,compact),bark,seed,true,pale);
   if(species==='pine'){
     // Layered irregular needle-covered boughs, thinning toward the crown.
     for(let row=0;row<7;row++){

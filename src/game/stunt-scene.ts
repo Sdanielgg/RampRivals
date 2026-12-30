@@ -2,24 +2,30 @@ import * as THREE from 'three';
 import { stuntCourse, stuntLength, stuntFeatures, stuntGates, stuntHeightAt, stuntPointAt, stuntRails, stuntRoadSamples, stuntTerrains, stuntTileSize } from './stunt-course';
 import { PaintedMesh, RallyLook } from './visual-theme';
 import { displacementNoise } from './noise-displacement';
-import { addStuntMountains } from './stunt-mountains';
+import { addStuntMountainSteps } from './stunt-mountains';
+import { finishLoading } from './loading-steps';
 import { createInstancedBatch, type StaticInstance } from './gpu-instancing';
 import { textureMesh, applySurfaceMaps, projectUV, type ProceduralTextures } from './procedural-textures';
 import { glowSprite, setGlowActive } from './emissive';
 import { markBakedReceiver } from './baked-lighting';
 import { blockLabel } from './block-label';
 import { batchModel } from './trail-models';
-import { addStuntLandscape, stuntGroundGrid, stuntMeadowHeight } from './stunt-landscape';
+import { addStuntLandscapeSteps, stuntGroundGrid, stuntMeadowHeight, getStuntMeadowSamples } from './stunt-landscape';
 import { stuntDirtAt } from './stunt-surfaces';
 import { addStuntWater } from './stunt-water';
 import type { AdaptiveLodTier } from './adaptive-lod';
-import { sectorizeScenery,stuntMobileSectorSize } from './spatial-culling';
+import { sectorizeScenerySteps,stuntMobileSectorSize } from './spatial-culling';
+import { bakedMesh } from './prebaked-geometry';
 
-export function createStuntScene(textures: ProceduralTextures, instanced: boolean,mobile=false) {
+export function createStuntScene(textures: ProceduralTextures, instanced: boolean,mobile=false) {return finishLoading(createStuntSceneSteps(textures,instanced,mobile));}
+export function* createStuntSceneSteps(textures:ProceduralTextures,instanced:boolean,mobile=false){
+  yield 'A construir terreno';
   const group = new THREE.Group(); group.name = stuntCourse.name; group.visible = false;
   const terrain = new THREE.Group(); terrain.name = 'Montes e rampas físicas'; group.add(terrain);
   // Dedicated ground tiles for the new world area. Tiny vertical separation keeps the
   // road above the terrain even with mobile depth buffers and low camera angles.
+  getStuntMeadowSamples();
+  const floorGeometry=bakedMesh('stunt','meadow',mobile,()=>{
   const { size, divisions, centerX } = stuntGroundGrid;
   const floorGeometry = new THREE.PlaneGeometry(size, size, divisions, divisions);
   floorGeometry.rotateX(-Math.PI / 2); floorGeometry.translate(centerX, 0, 0);
@@ -34,11 +40,14 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
     floorColors.push(color.r,color.g,color.b);
   }
   floorGeometry.setAttribute('color',new THREE.Float32BufferAttribute(floorColors,3));
-  floorGeometry.computeVertexNormals(); floorGeometry.computeBoundingSphere();
+  floorGeometry.computeVertexNormals(); floorGeometry.computeBoundingSphere();return floorGeometry;
+  });
   const floor=new THREE.Mesh(floorGeometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:5}));
   floor.name='Terreno base dos Cumes';floor.renderOrder=-10;floor.receiveShadow=true;markBakedReceiver(floor);textureMesh(floor,textures,'grass',5.4,'ground');group.add(floor);
-  const soil = new THREE.Color('#9c8862'), moss = new THREE.Color(RallyLook.ground);
+  yield 'A construir rampas';
   const vertexColour = new THREE.Color();
+  const rampGeometry=bakedMesh('stunt','ramps',mobile,()=>{
+  const soil = new THREE.Color('#9c8862'), moss = new THREE.Color(RallyLook.ground);
   // Exact heightfield mesh triangles, identical to the Cannon tile collision data.
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
   for (const tile of stuntTerrains) {
@@ -56,11 +65,13 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   }
   const rampGeometry = new THREE.BufferGeometry(); rampGeometry.setIndex(indices);
   rampGeometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  rampGeometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3)); rampGeometry.computeVertexNormals();
+  rampGeometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3)); rampGeometry.computeVertexNormals();return rampGeometry;
+  });
   const hills = new THREE.Mesh(rampGeometry,new THREE.MeshStandardMaterial({ vertexColors:true, roughness:1, side:THREE.DoubleSide }));
   hills.name='Terreno de salto'; hills.receiveShadow=true; markBakedReceiver(hills); textureMesh(hills,textures,'dirt',4,'ground'); terrain.add(hills);
 
   function ribbon(name: string, low: number, high: number, surface: 'asphalt'|'dirt'|'concrete', baseColor: string, lift: number, columns: number, mixed = false, asphaltOnly = false) {
+    const geometry=bakedMesh('stunt',name,mobile,()=>{
     const verts: number[] = [], shades: number[] = [], tris: number[] = [];
     const color = new THREE.Color(baseColor), gravel = new THREE.Color('#a78b63');
     const geometry = new THREE.BufferGeometry();
@@ -89,7 +100,8 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
     if(mixed&&previousMaterial>=0)geometry.addGroup(runStart,tris.length-runStart,previousMaterial);
     geometry.setIndex(tris);
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
-    geometry.setAttribute('color',new THREE.Float32BufferAttribute(shades,3)); geometry.computeVertexNormals();
+    geometry.setAttribute('color',new THREE.Float32BufferAttribute(shades,3)); geometry.computeVertexNormals();return geometry;
+    });
     const material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96,side:THREE.DoubleSide});
     const dirtMaterial = mixed ? material.clone() : null;
     const mesh=new THREE.Mesh(geometry,dirtMaterial?[material,dirtMaterial]:material);
@@ -99,12 +111,15 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
     group.add(mesh);
     return mesh;
   }
+  yield 'A construir pista';
   ribbon('Berma exterior esquerda',-14,-10,'dirt','#b49a72',.029,4);
   ribbon('Berma exterior direita',10,14,'dirt','#b49a72',.029,4);
+  yield 'A construir pista';
   ribbon('Pista dos Cumes',-10,10,'asphalt',RallyLook.asphalt,.045,20,true);
   ribbon('Linha branca esquerda',-10,-9.76,'concrete','#f0eadb',.061,1,false,true);
   ribbon('Linha branca direita',9.76,10,'concrete','#f0eadb',.061,1,false,true);
 
+  yield 'A preparar água e sinalização';
   addStuntWater(group,textures);
 
   const barriers: StaticInstance[] = stuntRails.map((r,i)=>({position:[r.x,stuntHeightAt(r.x,r.z)+.4,r.z],scale:[.4,.8,r.length],yaw:r.yaw,color:Math.floor(i/6)%2?RallyLook.ivory:RallyLook.rust}));
@@ -132,8 +147,9 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   const markings=warning.mesh('Marcações de salto e partida'); markings.material.side=THREE.DoubleSide; markings.receiveShadow=true;markBakedReceiver(markings);group.add(markings);
 
   // The new map has its own silhouette and forestry; no scenery lies over the driving corridor.
-  const mountains=addStuntMountains(group,textures,instanced);
-  const updatePlants=addStuntLandscape(group,textures,instanced,mountains.mountains,mobile);
+  const mountains=yield* addStuntMountainSteps(group,textures,instanced,mobile);
+  const updatePlants=yield* addStuntLandscapeSteps(group,textures,instanced,mountains.mountains,mobile);
+  yield 'A preparar meta e checkpoints';
   const updateLandscape=(position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier=0)=>{mountains.update(position,reduced,quality);updatePlants(position,reduced,quality);};
   // A branded gantry on flat ground; checkpoint side lights leave the jumps unobstructed.
   const finish=stuntPointAt(18);
@@ -153,7 +169,7 @@ export function createStuntScene(textures: ProceduralTextures, instanced: boolea
   const halos=[-1,1].map(()=>{const halo=glowSprite(textures,RallyLook.amber,1.6,1.6,.55);setGlowActive(halo,false,textures);group.add(halo);return halo;});
   // Geometry and world transforms stay static. Only the instance buffers and
   // the checkpoint halos change; their own transforms remain dynamic.
-  const sectors=mobile?sectorizeScenery(group,stuntMobileSectorSize):null;
+  const sectors=mobile?yield* sectorizeScenerySteps(group,stuntMobileSectorSize):null;
   if(mobile){
     group.updateMatrixWorld(true);
     group.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Group){o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;}});

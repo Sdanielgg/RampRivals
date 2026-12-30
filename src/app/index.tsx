@@ -9,6 +9,8 @@ import MenuGarage, { vehiclePreviews } from '@/components/menu-garage';
 import { useGameSettings } from '@/hooks/use-game-settings';
 import { MenuUI as ui } from '@/constants/game-ui';
 import { playableCourses } from '@/game/playable-courses';
+import { handoffRacePreload,cancelRacePreload } from '@/game/race-preload';
+import { useRacePreload } from '@/hooks/use-race-preload';
 
 const courses = playableCourses;
 const subscribe = () => () => {};
@@ -36,6 +38,7 @@ export default function MainMenu() {
   const {settings,loaded,saved,updateSettings}=useGameSettings();
   const [car,setCar]=useState<VehicleId>(defaultVehicleId);
   const [course,setCourse]=useState<keyof typeof courses>('stunt');
+  const preloadHint=useRacePreload(course,car,true,false,true);
   const [panel,setPanel]=useState<keyof typeof panels|null>(null);
   const [address,setAddress]=useState(process.env.EXPO_PUBLIC_MULTIPLAYER_URL || 'https://serrarunner.onrender.com');
   const [code,setCode]=useState('');
@@ -68,8 +71,9 @@ export default function MainMenu() {
   const portrait = mounted && width < height;
   const compact = mounted && height < 500;
   const spec = vehicles[car];
-  const account = () => { setPanel(null); router.push('/account'); };
+  const account = () => { cancelRacePreload();setPanel(null); router.push('/account'); };
   const play = (online = false, join = false) => {
+    if(online)cancelRacePreload();else handoffRacePreload({course,car});
     setPanel(null);
     router.push({ pathname: '/play', params: online
       ? { mode: 'online', address: address.trim(), code: join ? code : '', car }
@@ -107,6 +111,7 @@ export default function MainMenu() {
                 <Text style={s.kicker}>PERCURSO SELECIONADO</Text>
                 <Text style={s.courseName}>{courses[course].name}</Text>
                 {!compact && <Text style={s.detail}>{courses[course].description}</Text>}
+                {!!preloadHint&&<Text style={s.detail} accessibilityLiveRegion="polite">{preloadHint}</Text>}
               </View>
               <Text accessible={false} style={s.arrow}>›</Text>
             </Pressable>

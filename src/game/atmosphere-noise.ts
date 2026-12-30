@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakedPixels } from './prebaked-textures';
 import { periodicNoise, fractalNoise } from './procedural-textures';
 
 export const atmosphereSettings = { size: 128, windX: .0025, windY: -.0012 } as const;
@@ -26,9 +27,10 @@ export function atmospherePixels() {
 /** One periodic fBm field shared by sky clouds and volumetric mist, with slow wind.
  * Generated once; animation only changes two uniform values, never the texture pixels.
  */
+let cachedAtmospherePixels:ReturnType<typeof atmospherePixels>|undefined;
 export function createAtmosphereNoise() {
   const size = atmosphereSettings.size;
-  const map = new THREE.DataTexture(atmospherePixels(), size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const map = new THREE.DataTexture(cachedAtmospherePixels??=bakedPixels('base','atmosphere',size*size*4)??atmospherePixels(), size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
   map.name = 'Atmosphere / procedural fBm';
   map.colorSpace = THREE.NoColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;

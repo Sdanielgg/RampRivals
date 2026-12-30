@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { bakedSurfaceTile,bakedSurfaceAtlas } from './prebaked-textures';
 import { periodicNoise, fractalNoise, projectUV, textureSize } from './procedural-textures';
-import { bindSurfaceAtlas, createSurfaceAtlas, packSurfaceAtlas, type SurfaceAtlas } from './surface-atlas';
+import { bindSurfaceAtlas, createSurfaceAtlas, packSurfaceAtlas,packSurfaceAtlasSteps, type SurfaceAtlas } from './surface-atlas';
 
 // One small PBR atlas shared by Vale Dourado and Circuito Lunar. The terrain
 // retains its vertex colours for regional variation (and its exact collision mesh).
@@ -101,8 +102,8 @@ export function courseSurfacePixels(kind: CourseSurfaceKind){
   const height=new Float32Array(size*size);
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const s=sampleCourseSurface(kind,(x+.5)/size,(y+.5)/size),i=(y*size+x)*4;
-    color.set([byte(s.color),byte(s.color),byte(s.color),255],i);
-    roughness.set([byte(s.roughness),byte(s.roughness),byte(s.roughness),255],i);
+    color[i]=color[i+1]=color[i+2]=byte(s.color);color[i+3]=255;
+    roughness[i]=roughness[i+1]=roughness[i+2]=byte(s.roughness);roughness[i+3]=255;
     height[y*size+x]=s.height;
   }
   const h=(x:number,y:number)=>height[((y+size)%size)*size+(x+size)%size];
@@ -110,7 +111,7 @@ export function courseSurfacePixels(kind: CourseSurfaceKind){
     const dx=(h(x-1,y)-h(x+1,y))*size*relief[kind]*.5;
     const dy=(h(x,y-1)-h(x,y+1))*size*relief[kind]*.5;
     const n=1/Math.hypot(dx,dy,1),i=(y*size+x)*4;
-    normal.set([byte(dx*n*.5+.5),byte(dy*n*.5+.5),byte(n*.5+.5),255],i);
+    normal[i]=byte(dx*n*.5+.5);normal[i+1]=byte(dy*n*.5+.5);normal[i+2]=byte(n*.5+.5);normal[i+3]=255;
   }
   return {color,roughness,normal};
 }
@@ -118,6 +119,11 @@ export function courseSurfacePixels(kind: CourseSurfaceKind){
 type Pixels=ReturnType<typeof courseSurfacePixels>;
 let cachedPixels: Pixels[]|undefined;
 let packed: ReturnType<typeof packSurfaceAtlas>|undefined;
+export function* prepareCourseSurfaceTextures(useAtlas:boolean){
+ if(useAtlas){packed??=bakedSurfaceAtlas('course');if(packed)return;}
+ if(!cachedPixels){const values:Pixels[]=[];for(const kind of courseSurfaceKinds){yield 'A preparar texturas do mapa';values.push(bakedSurfaceTile('course',kind,textureSize)??courseSurfacePixels(kind));}cachedPixels??=values;}
+ if(useAtlas&&!packed)packed??=yield* packSurfaceAtlasSteps(cachedPixels);
+}
 
 // Instanced beams and rocks have nonuniform scales. A metric projection in
 // the vertex shader prevents a long bridge beam stretching one tiny tile.
@@ -149,11 +155,12 @@ function instanceProjection(material:THREE.MeshStandardMaterial,tile:number){
 }
 
 export function createCourseSurfaceMaps(useAtlas:boolean){
-  cachedPixels??=courseSurfaceKinds.map(courseSurfacePixels);
+  if(useAtlas)packed??=bakedSurfaceAtlas('course');
+  if(!useAtlas||!packed)cachedPixels??=courseSurfaceKinds.map(kind=>bakedSurfaceTile('course',kind,textureSize)??courseSurfacePixels(kind));
   let atlas:SurfaceAtlas|undefined;
   const fallback=new Map<CourseSurfaceKind,{color:THREE.DataTexture;roughness:THREE.DataTexture;normal:THREE.DataTexture}>();
   if(useAtlas){
-    packed??=packSurfaceAtlas(cachedPixels);
+    packed??=packSurfaceAtlas(cachedPixels!);
     atlas=createSurfaceAtlas(packed);atlas.texture.name='Vale Dourado / Circuito Lunar - packed surfaces';
   }
   const applied=new WeakMap<THREE.MeshStandardMaterial,CourseSurfaceKind>();

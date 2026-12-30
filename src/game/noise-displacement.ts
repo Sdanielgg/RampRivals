@@ -15,6 +15,11 @@ const fade = (t: number) => t * t * (3 - 2 * t);
 export function valueNoise(x: number, y: number, z: number, seed: number) {
   const i = Math.floor(x); const j = Math.floor(y); const k = Math.floor(z);
   const a = fade(x - i); const b = fade(y - j); const c = fade(z - k);
+  // Terrain samples are two-dimensional (y=0). The unused height
+  // layer contributed zero, but still cost four hashes and a closure per octave.
+  if(b===0)return THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(lattice(i,j,k,seed),lattice(i+1,j,k,seed),a),
+    THREE.MathUtils.lerp(lattice(i,j,k+1,seed),lattice(i+1,j,k+1,seed),a),c);
   const layer = (dz: number) => THREE.MathUtils.lerp(
     THREE.MathUtils.lerp(lattice(i, j, k + dz, seed), lattice(i + 1, j, k + dz, seed), a),
     THREE.MathUtils.lerp(lattice(i, j + 1, k + dz, seed), lattice(i + 1, j + 1, k + dz, seed), a), b,

@@ -11,10 +11,10 @@ import { vehicleList, vehicles, type VehicleId } from '@/game/vehicles';
 import { vehiclePreviews } from './menu-garage';
 
 type Props = {
-  visible: boolean; courseId?: PlayableCourseId; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
+  visible: boolean; loading?:boolean; loadingStage?:string; preloadHint?:string; courseId?: PlayableCourseId; selected: VehicleId; bestByVehicle: Partial<Record<VehicleId, number>>;
   onSelect: (id: VehicleId) => void; onStart: (id: VehicleId) => void; onClose: () => void;
 };
-export default function ChallengeMenu({ visible, courseId = 'stunt', selected, bestByVehicle, onSelect, onStart, onClose }: Props) {
+export default function ChallengeMenu({ visible, loading=false, loadingStage, preloadHint, courseId = 'stunt', selected, bestByVehicle, onSelect, onStart, onClose }: Props) {
   return <Modal visible={visible} transparent animationType="fade" supportedOrientations={['landscape', 'portrait']} onRequestClose={onClose}>
     <SafeAreaView style={styles.backdrop}><View style={styles.panel}>
       <View style={styles.header}><View style={styles.heading}>
@@ -34,7 +34,8 @@ export default function ChallengeMenu({ visible, courseId = 'stunt', selected, b
         </View>
         <Text style={styles.description}>Se capotares, renasces no último checkpoint sem penalização de tempo e com 3 s em modo fantasma.</Text>
       </ScrollView>
-      <Pressable accessibilityRole="button" onPress={() => onStart(selected)} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>Iniciar com {vehicles[selected].name}</Text></Pressable>
+      {!loading&&!!preloadHint&&<Text style={styles.description} accessibilityLiveRegion="polite">{preloadHint}</Text>}
+      <Pressable accessibilityRole="button" disabled={loading} onPress={() => onStart(selected)} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>{loading?(loadingStage??'A carregar a pista'):`Iniciar com ${vehicles[selected].name}`}</Text></Pressable>
     </View></SafeAreaView>
   </Modal>;
 }

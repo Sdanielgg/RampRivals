@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { withShaderTarget } from './shader-warmup';
 import { colorGradingShader, createColorGradingLut } from './color-grading';
 
 export const motionBlurSettings = { startSpeed: 24, fullSpeed: 95, shutter: 1 / 60, maxOffset: .036 } as const;
@@ -123,6 +124,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   }
 
   return {
+    precompile(){if(enabled&&supported)withShaderTarget(renderer,null,()=>renderer.compile(screen,screenCamera));},
     resize(w: number, h: number) {
       if (width === w && height === h) return;
       width = w; height = h; validPrevious = false; releaseTexture();

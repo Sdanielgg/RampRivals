@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { bakedTreeImpostor } from './prebaked-textures';
+import { finishLoading } from './loading-steps';
 import { createInstancedBatch,type StaticInstance } from './gpu-instancing';
 
 export const impostorAtlas={tile:128,columns:4,rows:2,views:8,padding:5} as const;
@@ -10,9 +12,11 @@ const linearToByte=(v:number)=>Math.round(255*THREE.MathUtils.clamp(v<=.0031308?
 /** Orthographic colour/depth bake of the actual procedural wood and leaf meshes.
  * Independent images for eight angles; no external image, canvas or GPU readback.
  */
-export function bakeImpostor(key:string,geometries:THREE.BufferGeometry[]):Atlas{
+export function bakeImpostor(key:string,geometries:THREE.BufferGeometry[]):Atlas{return finishLoading(bakeImpostorSteps(key,geometries));}
+export function* bakeImpostorSteps(key:string,geometries:THREE.BufferGeometry[]){
   const existing=cached.get(key);if(existing)return existing;
   const {tile,columns,rows,views,padding}=impostorAtlas,width=tile*columns;
+  const baked=bakedTreeImpostor(key,width*tile*rows*4);if(baked){cached.set(key,baked);return baked;}
   const pixels=new Uint8Array(width*tile*rows*4);
   let radius=0,bottom=0,top=0;
   for(const geo of geometries){
@@ -26,6 +30,7 @@ export function bakeImpostor(key:string,geometries:THREE.BufferGeometry[]):Atlas
   interface Vertex { x:number;y:number;depth:number;r:number;g:number;b:number }
   const edge=(a:Vertex,b:Vertex,x:number,y:number)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
   for(let view=0;view<views;view++){
+    yield 'A preparar árvores distantes';
     const angle=view*Math.PI*2/views,sin=Math.sin(angle),cos=Math.cos(angle);
     const depth=new Float32Array(tile*tile).fill(-Infinity);
     const offsetX=(view%columns)*tile,offsetY=Math.floor(view/columns)*tile;
@@ -41,6 +46,7 @@ export function bakeImpostor(key:string,geometries:THREE.BufferGeometry[]):Atlas
           r:(c?.getX(i)??.28)*shade,g:(c?.getY(i)??.40)*shade,b:(c?.getZ(i)??.18)*shade});
       }
       for(let t=0;t+2<(index?.count??p.count);t+=3){
+        if(t%768===0)yield 'A preparar árvores distantes';
         const a=vertices[index?index.getX(t):t],b=vertices[index?index.getX(t+1):t+1],c=vertices[index?index.getX(t+2):t+2];
         const area=edge(a,b,c.x,c.y);if(Math.abs(area)<1e-6)continue;
         const x0=Math.max(0,Math.floor(Math.min(a.x,b.x,c.x))),x1=Math.min(tile-1,Math.ceil(Math.max(a.x,b.x,c.x)));
@@ -99,8 +105,9 @@ export function billboardVertexShader(shader:string){
 `);
 }
 
-export function createImpostorBatch(name:string,key:string,geometries:THREE.BufferGeometry[],items:StaticInstance[]){
-  const atlas=bakeImpostor(key,geometries);
+export function createImpostorBatch(name:string,key:string,geometries:THREE.BufferGeometry[],items:StaticInstance[]){return finishLoading(createImpostorBatchSteps(name,key,geometries,items));}
+export function* createImpostorBatchSteps(name:string,key:string,geometries:THREE.BufferGeometry[],items:StaticInstance[]){
+  const atlas=yield* bakeImpostorSteps(key,geometries);
   const texture=new THREE.DataTexture(atlas.pixels,impostorAtlas.tile*impostorAtlas.columns,impostorAtlas.tile*impostorAtlas.rows,THREE.RGBAFormat,THREE.UnsignedByteType);
   texture.name='Impostor / '+key;texture.colorSpace=THREE.SRGBColorSpace;
   texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true;

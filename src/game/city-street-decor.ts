@@ -1,14 +1,16 @@
 
 import * as THREE from 'three';
+import { finishLoading } from './loading-steps';
 import { cityBins,cityPavementHeight,citySignals,cityTerraces,cityTrees,cityOnSidewalk } from './city-streets';
 import { cityRouteDistance } from './city-course';
-import { createTreeLOD } from './tree-lod';
+import { createTreeLODSteps } from './tree-lod';
 import { treeSpecies,type TreeSpecies } from './tree-geometry';
 import { createInstancedBatch,type StaticInstance } from './gpu-instancing';
 import { PaintedMesh,seededRandom } from './visual-theme';
 import { textureMesh,type ProceduralTextures } from './procedural-textures';
 
-export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,instanced:boolean,mobile=false){
+export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,instanced:boolean,mobile=false){return finishLoading(addCityStreetSteps(root,textures,instanced,mobile));}
+export function* addCityStreetSteps(root:THREE.Group,textures:ProceduralTextures,instanced:boolean,mobile=false){
   const treeItems=Object.fromEntries(treeSpecies.map(s=>[s,[]])) as unknown as Record<TreeSpecies,StaticInstance[]>;
   const materials:Record<string,{items:StaticInstance[];shape:'cube'|'cylinder'|'sphere'|'umbrella'|'leaf';kind?:'concrete'|'metal'|'paint'|'foliage';emission?:string;intensity?:number;names:Set<string>}>={};
   function item(name:string,shape:'cube'|'cylinder'|'sphere'|'umbrella'|'leaf',x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0,kind?:'concrete'|'metal'|'paint'|'foliage',emission?:string,intensity?:number){
@@ -20,6 +22,7 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
   }
   const base=cityPavementHeight;
   for(const t of cityTrees){
+    yield 'A preparar árvores urbanas';
     treeItems[t.species].push({position:[t.x,base+.24,t.z],scale:[t.height,t.height,t.height],yaw:t.yaw,color:'#ffffff'});
     item('Canteiros das árvores','cube',t.x,base+.125,t.z,1.75,.25,1.75,'#78747b',0,'concrete');
     item('Terra dos canteiros','cube',t.x,base+.251,t.z,1.48,.018,1.48,'#6a5040',0,'concrete');
@@ -32,11 +35,12 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
     }
   }
   const treeGroup=new THREE.Group();treeGroup.name='Árvores de outono da cidade';root.add(treeGroup);
-  const updateTrees=createTreeLOD(treeGroup,textures,instanced,treeItems,'autumn',mobile);
+  const updateTrees=yield* createTreeLODSteps(treeGroup,textures,instanced,treeItems,'autumn',mobile);
   treeGroup.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.userData.cityScenery=true;}});
   // Real cafe tables, four chairs, terrace umbrellas. Positions follow the
   // same pedestrian pavement and simplified physical table footprint.
   for(const t of cityTerraces){
+    yield 'A preparar esplanadas';
     for(const shift of [-1.6,1.6]){
       const x=t.x+Math.sin(t.yaw)*shift,z=t.z+Math.cos(t.yaw)*shift;
       item('Mesas das esplanadas','cylinder',x,base+.76,z,1.12,.10,1.12,'#ba935d',0,'paint');
@@ -113,6 +117,7 @@ export function addCityStreets(root:THREE.Group,textures:ProceduralTextures,inst
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();return geo;
   }
   for(const b of Object.values(materials)){
+    yield 'A preparar mobiliário urbano';
     if(!b.items.length)continue;
     const name=[...b.names].join(' / '),geo=geometry(b.shape);
     let mesh:THREE.Mesh;

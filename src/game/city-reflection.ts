@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakedPixels } from './prebaked-textures';
 import { cityBounds,cityHalfRoad,cityStreetX,cityStreetZ,cityRoadSamples,cityHeightAt } from './city-course';
 
 export const cityReflectionHeight=.054;
@@ -11,6 +12,7 @@ let pixels:Uint8Array<ArrayBuffer>|undefined;
  * race ribbon. No overlapping mirror layers at intersections. */
 export function cityReflectionPixels(){
   if(pixels)return pixels;
+  pixels=bakedPixels('city','wet-mask',cityReflectionMaskSize*cityReflectionMaskSize*4);if(pixels)return pixels;
   const n=cityReflectionMaskSize,dx=width/n,dz=depth/n;
   const strengths=new Float32Array(n*n);
   const xDistance=Array.from({length:n},(_,i)=>Math.min(...cityStreetX.map(x=>Math.abs(x-cityBounds.minX-(i+.5)*dx))));

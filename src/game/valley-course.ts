@@ -2,6 +2,8 @@
 // by Cannon and Three. Nothing in this module depends on the renderer.
 import { displacementNoise } from './noise-displacement';
 import type { StuntPoint } from './stunt-course';
+import { createRouteNearest } from './route-nearest';
+import { takePreparedHeights } from './prebaked-geometry';
 
 export const valleyCourse={id:'valley',name:'Vale Dourado',width:18,laps:3,countdown:3,recoveryPenalty:0} as const;
 export const valleyCenterX=-1800, valleyWaterLevel=2.2, valleyBridgeZ=-340, valleyReturnZ=340;
@@ -42,22 +44,7 @@ export function valleyPointAt(distance:number):StuntPoint{
  return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,dx:dir.x,dz:dir.z,nx:-dir.z,nz:dir.x};
 }
 export const valleyRoadSamples=Array.from({length:Math.ceil(valleyLength)},(_,i)=>valleyPointAt(i*valleyLength/Math.ceil(valleyLength)));
-const cell=32,grid=new Map<string,number[]>();
-for(let i=0;i<route.length-1;i++){
- const a=route[i],key=Math.floor(a.x/cell)+':'+Math.floor(a.z/cell);
- const list=grid.get(key)??[];list.push(i);grid.set(key,list);
-}
-// Search the short, spatially indexed road pieces, not the entire lap.
-export function valleyNearest(x:number,z:number){
- const ix=Math.floor(x/cell),iz=Math.floor(z/cell);let nearest=Infinity,s=0;
- for(let a=ix-3;a<=ix+3;a++)for(let b=iz-3;b<=iz+3;b++){
-  const list=grid.get(a+':'+b);if(!list)continue;
-  for(const i of list){const p=route[i],q=route[i+1],dx=q.x-p.x,dz=q.z-p.z,t=Math.max(0,Math.min(1,((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz)));
-   const d=(x-p.x-t*dx)**2+(z-p.z-t*dz)**2;if(d<nearest){nearest=d;s=p.s+t*(q.s-p.s);}
-  }
- }
- return {distance:Math.sqrt(nearest),s};
-}
+export const valleyNearest=createRouteNearest(route,32,3);
 const featureAt=(node:number,offset:number,height:number)=>({distance:nodeDistances[node]+offset,approach:32,descent:48,height});
 export const valleyJumps=[featureAt(1,18,4.7),featureAt(12,18,5.1),featureAt(14,15,4.5)];
 export function valleyRoadHeight(distance:number){
@@ -101,21 +88,20 @@ function rawTerrain(x:number,z:number){
 }
 export const valleyTileSize=48,valleyCellSize=2,valleyTileDivisions=valleyTileSize/valleyCellSize;
 export type ValleyTile={x:number;z:number;heights:number[][]};
-const tiles=new Map<string,ValleyTile>();let initialized=false;
-const floorX=(x:number)=>valleyCenterX+Math.floor((x-valleyCenterX)/valleyTileSize)*valleyTileSize;
-const ceilZ=(z:number)=>Math.ceil(z/valleyTileSize)*valleyTileSize;
-const tileKey=(x:number,z:number)=>x+':'+z;
+const tiles:ValleyTile[]=[];const tileGrid:(ValleyTile|undefined)[]=new Array(18*20);let initialized=false;
 export function getValleyTiles(){
- if(initialized)return [...tiles.values()];initialized=true;
+ if(initialized)return tiles.slice();initialized=true;
+ const baked=takePreparedHeights('valley');
+ if(baked){for(const tile of baked){tiles.push(tile);tileGrid[(Math.round((tile.x-valleyCenterX)/48)+9)*20+10-Math.round(tile.z/48)]=tile;}return tiles.slice();}
  for(let x=valleyCenterX-432;x<valleyCenterX+432;x+=valleyTileSize)for(let z=480;z>-480;z-=valleyTileSize){
   const centerX=x+24,centerZ=z-24,near=valleyNearest(centerX,centerZ).distance;
   if(near>102&&!(Math.abs(centerX-valleyCenterX)<75&&Math.abs(centerZ)<440))continue;
   const heights=Array.from({length:valleyTileDivisions+1},(_,i)=>Array.from({length:valleyTileDivisions+1},(_,j)=>rawTerrain(x+i*valleyCellSize,z-j*valleyCellSize)));
-  tiles.set(tileKey(x,z),{x,z,heights});
+  const tile={x,z,heights};tiles.push(tile);tileGrid[(Math.round((x-valleyCenterX)/48)+9)*20+10-Math.round(z/48)]=tile;
  }
- return [...tiles.values()];
+ return tiles.slice();
 }
-export function valleyTileAt(x:number,z:number){if(!initialized)getValleyTiles();return tiles.get(tileKey(floorX(x),ceilZ(z)));}
+export function valleyTileAt(x:number,z:number){if(!initialized)getValleyTiles();const i=Math.floor((x-valleyCenterX)/48)+9,j=10-Math.ceil(z/48);return i>=0&&i<18&&j>=0&&j<20?tileGrid[i*20+j]:undefined;}
 export function valleyGroundHeight(x:number,z:number){
  const tile=valleyTileAt(x,z);if(!tile)return rawTerrain(x,z);
  const gx=(x-tile.x)/valleyCellSize,gz=(tile.z-z)/valleyCellSize;
@@ -133,6 +119,7 @@ deck(valleyBridgeZ,[[-126,30],[-60,30],[-46,30],[-36,30.9],[-26,33],[-12,37.4]])
 deck(valleyBridgeZ,[[12,31],[36,30],[126,30]]);
 deck(valleyReturnZ,[[-126,30],[-58,30],[-35,31],[0,32],[35,31],[58,30],[126,30]]);
 export function valleyDeckAt(x:number,z:number){
+ if(Math.abs(x-valleyCenterX)>valleyBridgeHalf||Math.min(Math.abs(z-valleyBridgeZ),Math.abs(z-valleyReturnZ))>valleyDeckWidth/2)return null;
  for(const p of valleyDecks)if(Math.abs(z-p.z)<=valleyDeckWidth/2&&x>=p.x0&&x<=p.x1)return p.y0+(p.y1-p.y0)*(x-p.x0)/(p.x1-p.x0);
  return null;
 }

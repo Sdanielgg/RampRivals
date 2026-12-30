@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishLoading } from './loading-steps';
 import { stuntPointAt,stuntLength,clearOfStuntRoute } from './stunt-course';
 import { seededRandom } from './visual-theme';
 import { displacementNoise } from './noise-displacement';
@@ -18,7 +19,8 @@ export const vegetationDistance:Record<PlantKind,[number,number]>={
 const footprint:Record<PlantKind,number>={grass:.65,dryGrass:.65,tallGrass:.65,fern:.8,shrub:.8,heather:.52,wildflowers:.48};
 
 /** Seeded field patches follow the racing line but leave the entire road and ramp shoulders clear. */
-export function createStuntVegetationPlacements(mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number){
+export function createStuntVegetationPlacements(mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number){return finishLoading(stuntVegetationPlacementSteps(mountains,obstacles,heightAt));}
+function* stuntVegetationPlacementSteps(mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number){
   const random=seededRandom(19127);
   const items=Object.fromEntries(plantKinds.map(k=>[k,[]])) as unknown as Record<PlantKind,StaticInstance[]>;
   const tints=['#f0f3db','#dcead2','#f4e9c9','#e2efd9','#e6e9d4','#d4e4c5'];
@@ -37,6 +39,7 @@ export function createStuntVegetationPlacements(mountains:number[][],obstacles:F
   }
   // Dense irregular verge grass in three staggered bands, never a repeated lawn grid.
   for(let s=0;s<stuntLength;s+=1.8){
+    if(Math.round(s/1.8)%24===0)yield 'A distribuir vegetação';
     for(const side of [-1,1])for(let row=0;row<3;row++){
       const p=stuntPointAt(s+(random()-.5)*1.6+row*.48);
       const d=(16.7+row*2.15+random()*1.7)*side;
@@ -48,6 +51,7 @@ export function createStuntVegetationPlacements(mountains:number[][],obstacles:F
   // Broader meadow patches and taller plants between trees, with different species in
   // moist, shaded and open areas. Their radii are smaller than the clearance margin.
   for(let s=3;s<stuntLength;s+=4.2){
+    if(Math.round((s-3)/4.2)%24===0)yield 'A distribuir vegetação';
     for(const side of [-1,1]){
       const p=stuntPointAt(s+(random()-.5)*3.2);
       for(let j=0;j<3;j++){
@@ -65,6 +69,7 @@ export function createStuntVegetationPlacements(mountains:number[][],obstacles:F
   // Field clusters behind the verge retain natural variation without a global
   // million-blade carpet. The displaced meadow remains visible through the gaps.
   for(let i=0;i<1800;i++){
+    if(i%48===0)yield 'A distribuir vegetação';
     const x=385+random()*530,z=-282+random()*564,field=patch(x,z);
     if(field<-.22&&random()<.62)continue;
     const r=random(),kind:PlantKind=r<.43?'grass':r<.61?'dryGrass':r<.73?'tallGrass':r<.81?'fern':r<.9?'shrub':r<.95?'heather':'wildflowers';
@@ -73,11 +78,13 @@ export function createStuntVegetationPlacements(mountains:number[][],obstacles:F
   return items;
 }
 
-export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number,mobile=false){
-  const plants=createStuntVegetationPlacements(mountains,obstacles,heightAt);
+export function addStuntVegetation(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number,mobile=false){return finishLoading(addStuntVegetationSteps(group,textures,instanced,mountains,obstacles,heightAt,mobile));}
+export function* addStuntVegetationSteps(group:THREE.Group,textures:ProceduralTextures,instanced:boolean,mountains:number[][],obstacles:Footprint[],heightAt:(x:number,z:number)=>number,mobile=false){
+  const plants=yield* stuntVegetationPlacementSteps(mountains,obstacles,heightAt);
   const updates:((position:THREE.Vector3,reduced:boolean,quality:AdaptiveLodTier)=>void)[]=[];
   const container=new THREE.Group();container.name='Vegetação rasteira procedural';group.add(container);
   for(const kind of plantKinds){
+    yield 'A construir vegetação';
     const items=plants[kind];if(!items.length)continue;
     const geometry=createPlantGeometry(kind,mobile);
     let mesh:THREE.Mesh;
